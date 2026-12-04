@@ -66,19 +66,19 @@ npm run dev:pages
 
 ## Cloudflare Pages deployment
 
-1. Create a GitHub repository and push this project.
+1. The GitHub repository is `emprezito/Noizlab-Backtesting`.
 2. In Cloudflare, go to **Workers & Pages → Create → Pages → Connect to Git**.
-3. Select the repository and use:
+3. Select that repository and use:
    - Build command: `npm run build`
    - Build output directory: `dist`
 4. Add these environment variables for both Production and Preview:
    - `MERIDIAN_BASE_URL` = `https://api.meridianfxdata.site`
    - `MERIDIAN_API_KEY` = your Meridian key, stored as a **Secret**
 5. Deploy. Pages will build the Vite app and deploy `functions/api/[[path]].ts` automatically.
-6. Attach the production domain `noizlabs.fun` in **Pages → Custom domains**.
+6. Attach `noizlabs.fun` and `www.noizlabs.fun` in **Pages → Custom domains**.
 7. If the Pages project name is not `noizlabs`, update `name` in `wrangler.toml`.
 
-`noizlabs.fun` is currently served from Vercel DNS. To use Cloudflare Pages for production, move the domain's DNS to Cloudflare (or point the domain to the Pages project) and add the custom domain there.
+When migrating from Vercel, remove the old Vercel A/CNAME records after Cloudflare Pages has been attached, otherwise the domain can keep resolving to a stale Vercel deployment.
 
 The GitHub integration is the recommended deployment path. Direct deployment is also available after `wrangler login`:
 
