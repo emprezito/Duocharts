@@ -1,0 +1,3 @@
+import type {Candle} from '../types';
+// Synthetic illustrative candles only. Replace with your licensed provider adapter.
+export function demoCandles(n=420):Candle[]{let p=65000;const out:Candle[]=[];for(let i=0;i<n;i++){const drift=Math.sin(i/17)*85+(Math.random()-.48)*310;const o=p,c=Math.max(100,o+drift),h=Math.max(o,c)+Math.random()*150,l=Math.min(o,c)-Math.random()*150;out.push({time:1700000000+i*3600,open:o,high:h,low:l,close:c,volume:100+Math.random()*900});p=c;}return out;}

@@ -1,0 +1,19 @@
+NoizLabs
+Copyright (c) 2026 NoizLabs
+
+This product includes the following third-party software:
+
+TradingView Lightweight Charts™
+Copyright 2023 TradingView, Inc.
+Licensed under the Apache License, Version 2.0.
+https://www.tradingview.com/lightweight-charts/
+https://github.com/tradingview/lightweight-charts
+
+A copy of the Apache License, Version 2.0 is included at
+public/licenses/lightweight-charts.txt.
+
+Market data is provided by Meridian FX (https://meridianfxdata.site) and is
+subject to the terms of the data provider.
+
+TradingView and Lightweight Charts are trademarks of TradingView, Inc.
+NoizLabs is not affiliated with TradingView, Inc. or Meridian FX.
