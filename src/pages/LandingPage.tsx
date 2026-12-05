@@ -128,7 +128,7 @@ export function LandingPage() {
                   <Check size={14} /> No sign-up
                 </span>
                 <span>
-                  <Check size={14} /> 12 FX &amp; metals markets
+                  <Check size={14} /> FX, metals &amp; crypto markets
                 </span>
                 <span>
                   <Check size={14} /> Public and permanent
@@ -282,7 +282,7 @@ export function LandingPage() {
                 <span className="feature-index">03</span>
                 <h3>Open. Free. Public.</h3>
                 <p>
-                  Twelve forex and metals markets, ready to replay in one click. No
+                  Forex, metals and crypto markets, ready to replay in one click. No
                   account, no paywall and no trial clock.
                 </p>
                 <span className="feature-foot">Powered by Meridian FX</span>
@@ -311,7 +311,7 @@ export function LandingPage() {
                   <span className="step-number">01</span>
                   <div>
                     <h3>Choose a market</h3>
-                    <p>EURUSD, gold, the yen crosses — twelve liquid markets in one picker.</p>
+                    <p>EURUSD, gold, the yen crosses and crypto — one clean market picker.</p>
                   </div>
                 </div>
                 <div className="how-step">

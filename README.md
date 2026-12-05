@@ -14,7 +14,7 @@ The interface is a light theme built around TradingView Lightweight Charts and l
 
 - Candlestick chart with volume, crosshair OHLC values and a symbol watermark.
 - Bar-by-bar replay: step forward and back, scrub the history, or play at 1×, 2×, 4× or 8× speed.
-- 12 public FX and metals markets: EURUSD, GBPUSD, USDJPY, XAUUSD, USDCHF, AUDUSD, EURJPY, GBPJPY, AUDJPY, EURGBP, EURNZD and XAGUSD.
+- 19 public markets: 12 FX/metals pairs and 7 crypto pairs — BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD, LTCUSD and BCHUSD.
 - Timeframes from M1 through W1, as provided by Meridian.
 - Keyboard controls: `Space` play/pause, `←` / `→` step, `Home` / `End` jump.
 - Responsive light interface for desktop and mobile.
@@ -128,7 +128,7 @@ PORT=8787
 
 ## Data and limits
 
-The public Meridian preview allows 12 symbols, up to 240 candles per request, and 240 requests per minute. The terminal requests deeper history by default and lets the API layer clamp the response to the current plan. With `MERIDIAN_API_KEY` configured, the Pages Function uses Meridian's authenticated candle endpoint and can return up to 5,000 candles.
+The public Meridian preview allows 12 FX/metals symbols, up to 240 candles per request, and 240 requests per minute. Crypto pairs are available through Meridian's authenticated endpoint. The terminal requests deeper history by default and lets the API layer clamp the response to the current plan. With `MERIDIAN_API_KEY` configured, the Pages Function uses Meridian's authenticated candle endpoint and can return up to 5,000 candles.
 
 Market data is provided by [Meridian FX](https://meridianfxdata.site) and remains subject to Meridian's terms and your redistribution rights.
 
