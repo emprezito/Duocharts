@@ -12,7 +12,7 @@ export function EquityChart({ equity, initialCapital }: EquityChartProps) {
   }
 
   const width = 640;
-  const height = 150;
+  const height = 120;
   const values = equity.map((point) => point.value);
   const min = Math.min(initialCapital, ...values);
   const max = Math.max(initialCapital, ...values);
@@ -31,8 +31,8 @@ export function EquityChart({ equity, initialCapital }: EquityChartProps) {
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label="Equity curve">
         <defs>
           <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={positive ? '#42d49f' : '#ef7180'} stopOpacity="0.24" />
-            <stop offset="100%" stopColor={positive ? '#42d49f' : '#ef7180'} stopOpacity="0" />
+            <stop offset="0%" stopColor={positive ? '#149a6e' : '#e15d6f'} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={positive ? '#149a6e' : '#e15d6f'} stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75].map((share) => (
@@ -42,7 +42,7 @@ export function EquityChart({ equity, initialCapital }: EquityChartProps) {
             x2={width}
             y1={height * share}
             y2={height * share}
-            stroke="#1b2530"
+            stroke="#eff1eb"
             strokeDasharray="3 5"
           />
         ))}
@@ -51,7 +51,7 @@ export function EquityChart({ equity, initialCapital }: EquityChartProps) {
           x2={width}
           y1={baseline}
           y2={baseline}
-          stroke="#425061"
+          stroke="#c6cebf"
           strokeDasharray="4 4"
         />
         <polygon
@@ -60,7 +60,7 @@ export function EquityChart({ equity, initialCapital }: EquityChartProps) {
         />
         <polyline
           fill="none"
-          stroke={positive ? '#42d49f' : '#ef7180'}
+          stroke={positive ? '#149a6e' : '#e15d6f'}
           strokeWidth="2.2"
           strokeLinejoin="round"
           strokeLinecap="round"

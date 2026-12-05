@@ -16,24 +16,63 @@ import {
   Loader2,
   Pause,
   Play,
+  Radio,
   RefreshCw,
   SkipBack,
   SkipForward,
   Zap,
 } from 'lucide-react';
 import { PriceChart } from '../components/PriceChart';
-import { loadCandles, loadInstruments } from '../lib/api';
+import { OrderTicket, type OrderDraft } from '../components/OrderTicket';
+import { TradeBlotter } from '../components/TradeBlotter';
+import { IndicatorControls } from '../components/IndicatorControls';
+import { loadCandles, loadInstruments, loadQuotes } from '../lib/api';
 import { DEFAULT_TIMEFRAMES, FALLBACK_INSTRUMENTS } from '../lib/markets';
+import { conversionFactor } from '../lib/market';
 import {
   formatDateShort,
   formatDateTime,
+  formatMoney,
   formatPercent,
   formatPrice,
 } from '../lib/format';
-import type { Candle, Instrument } from '../types';
+import { runSimulation } from '../trading/simulator';
+import type {
+  Candle,
+  ChartLevel,
+  ChartMarker,
+  IndicatorSettings,
+  Instrument,
+  PaperOrder,
+  Quote,
+  SimulationEvent,
+  SimulationConfig,
+} from '../types';
 
 const SPEEDS = [1, 2, 4, 8];
 const CHART_WINDOW = 140;
+
+const LIVE_INTERVALS: Record<string, number> = {
+  M1: 20000,
+  M5: 45000,
+  M15: 90000,
+  M30: 180000,
+  H1: 300000,
+  H4: 900000,
+  D1: 1800000,
+  W1: 3600000,
+};
+
+const DEFAULT_INDICATORS: IndicatorSettings = {
+  sma: { enabled: false, period: 20, color: '#2f6fe0' },
+  ema: { enabled: false, period: 50, color: '#c2751f' },
+  bollinger: { enabled: false, period: 20, multiplier: 2 },
+  vwap: { enabled: false },
+  rsi: { enabled: false, period: 14 },
+  macd: { enabled: false, fast: 12, slow: 26, signal: 9 },
+  stochastic: { enabled: false, k: 14, d: 3 },
+  atr: { enabled: false, period: 14 },
+};
 
 const SOURCE_LABELS: Record<string, string> = {
   public: 'Public preview',
@@ -58,6 +97,16 @@ function friendlyError(cause: unknown): string {
   return message || 'Could not load market history.';
 }
 
+function mergeCandles(existing: Candle[], incoming: Candle[]): Candle[] {
+  if (!existing.length) return incoming;
+  const merged = new Map<number, Candle>();
+  for (const candle of existing) merged.set(candle.time, candle);
+  for (const candle of incoming) merged.set(candle.time, candle);
+  return [...merged.values()].sort((a, b) => a.time - b.time);
+}
+
+type Mode = 'live' | 'backtest';
+
 type ReplayPageProps = {
   initialSymbol?: string;
 };
@@ -67,6 +116,7 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   const [timeframes, setTimeframes] = useState<string[]>(DEFAULT_TIMEFRAMES);
   const [symbol, setSymbol] = useState(initialSymbol ?? 'EURUSD');
   const [timeframe, setTimeframe] = useState('H1');
+  const [mode, setMode] = useState<Mode>('backtest');
   const [candles, setCandles] = useState<Candle[]>([]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -78,7 +128,20 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [orders, setOrders] = useState<PaperOrder[]>([]);
+  const [events, setEvents] = useState<SimulationEvent[]>([]);
+  const [indicators, setIndicators] = useState<IndicatorSettings>(DEFAULT_INDICATORS);
+  const [initialCapital, setInitialCapital] = useState(10000);
+  const [commissionPerLot, setCommissionPerLot] = useState(7);
+  const [spreadPips, setSpreadPips] = useState(1.2);
+  const [slippagePips, setSlippagePips] = useState(0.2);
   const pickerRef = useRef<HTMLDivElement | null>(null);
+  const candlesRef = useRef<Candle[]>([]);
+
+  useEffect(() => {
+    candlesRef.current = candles;
+  }, [candles]);
 
   useEffect(() => {
     let alive = true;
@@ -119,6 +182,8 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     setPlaying(false);
     setHovered(null);
     setCandles([]);
+    setOrders([]);
+    setEvents([]);
     loadCandles(symbol, timeframe)
       .then((payload) => {
         if (!alive) return;
@@ -140,6 +205,57 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     };
   }, [symbol, timeframe, reloadKey]);
 
+  useEffect(() => {
+    let alive = true;
+    loadQuotes([symbol])
+      .then((payload) => {
+        if (alive) setQuotes(payload);
+      })
+      .catch(() => {
+        if (alive) setQuotes([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [symbol]);
+
+  useEffect(() => {
+    if (mode !== 'live') return undefined;
+    const interval = LIVE_INTERVALS[timeframe] ?? 60000;
+
+    const timer = window.setInterval(() => {
+      loadCandles(symbol, timeframe)
+        .then((payload) => {
+          if (!payload.candles.length) return;
+          const merged = mergeCandles(candlesRef.current, payload.candles);
+          candlesRef.current = merged;
+          setCandles(merged);
+          setCursor(merged.length - 1);
+          setFetchedAt(payload.fetchedAt);
+          setSource(payload.source);
+        })
+        .catch(() => {
+          /* keep the last good feed on screen while the poll retries */
+        });
+    }, interval);
+
+    return () => window.clearInterval(timer);
+  }, [mode, symbol, timeframe]);
+
+  useEffect(() => {
+    if (mode === 'live') {
+      loadQuotes([symbol])
+        .then((payload) => setQuotes(payload))
+        .catch(() => setQuotes([]));
+    }
+  }, [mode, symbol]);
+
+  useEffect(() => {
+    if (!candles.length) return;
+    setCursor(mode === 'live' ? candles.length - 1 : replayStart(candles.length));
+    setPlaying(false);
+  }, [mode]);
+
   const instrument = useMemo(
     () =>
       instruments.find((entry) => entry.symbol === symbol) ??
@@ -157,13 +273,142 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     return candles.slice(start, cursor + 1);
   }, [candles, cursor]);
 
+  const conversion = useMemo(() => conversionFactor(symbol, quotes), [symbol, quotes]);
+
+  const simulationConfig = useMemo<SimulationConfig>(
+    () => ({
+      symbol,
+      pipSize: instrument.pipSize,
+      contractSize: instrument.contractSize,
+      conversion,
+      commissionPerLot,
+      spreadPips,
+      slippagePips,
+      initialCapital,
+    }),
+    [
+      commissionPerLot,
+      conversion,
+      initialCapital,
+      instrument.contractSize,
+      instrument.pipSize,
+      slippagePips,
+      spreadPips,
+      symbol,
+    ],
+  );
+
+  const simulation = useMemo(
+    () => runSimulation(candles, orders, events, simulationConfig, cursor),
+    [candles, cursor, events, orders, simulationConfig],
+  );
+
+  const chartLevels = useMemo<ChartLevel[]>(() => {
+    const levels: ChartLevel[] = [];
+
+    for (const position of simulation.positions) {
+      levels.push({
+        id: `entry-${position.id}`,
+        price: position.entry,
+        color: position.side === 'long' ? '#149a6e' : '#e15d6f',
+        title: `${position.side === 'long' ? 'Long' : 'Short'} entry`,
+        style: 'solid',
+      });
+      if (position.sl !== null) {
+        levels.push({
+          id: `sl-${position.id}`,
+          price: position.sl,
+          color: '#e15d6f',
+          title: 'Stop loss',
+          style: 'dashed',
+        });
+      }
+      if (position.tp !== null) {
+        levels.push({
+          id: `tp-${position.id}`,
+          price: position.tp,
+          color: '#149a6e',
+          title: 'Take profit',
+          style: 'dashed',
+        });
+      }
+    }
+
+    for (const order of simulation.orders) {
+      if (order.status !== 'pending' && order.status !== 'working') continue;
+      if (order.limitPrice !== null) {
+        levels.push({
+          id: `limit-${order.id}`,
+          price: order.limitPrice,
+          color: '#2f6fe0',
+          title: `${order.side === 'long' ? 'Buy' : 'Sell'} limit`,
+          style: 'dotted',
+        });
+      }
+      if (order.stopPrice !== null) {
+        levels.push({
+          id: `stop-${order.id}`,
+          price: order.stopPrice,
+          color: '#c2751f',
+          title: `${order.side === 'long' ? 'Buy' : 'Sell'} stop`,
+          style: 'dotted',
+        });
+      }
+    }
+
+    return levels;
+  }, [simulation.orders, simulation.positions]);
+
+  const chartMarkers = useMemo<ChartMarker[]>(() => {
+    const markers: ChartMarker[] = [];
+
+    for (const position of simulation.positions) {
+      markers.push({
+        id: `open-${position.id}`,
+        time: position.openedAt,
+        position: position.side === 'long' ? 'belowBar' : 'aboveBar',
+        shape: position.side === 'long' ? 'arrowUp' : 'arrowDown',
+        color: position.side === 'long' ? '#149a6e' : '#e15d6f',
+        text: `${position.side === 'long' ? 'B' : 'S'} ${formatPrice(position.entry, instrument.digits)}`,
+      });
+    }
+
+    for (const trade of simulation.trades) {
+      markers.push({
+        id: `entry-${trade.id}`,
+        time: trade.openedAt,
+        position: trade.side === 'long' ? 'belowBar' : 'aboveBar',
+        shape: trade.side === 'long' ? 'arrowUp' : 'arrowDown',
+        color: trade.side === 'long' ? '#149a6e' : '#e15d6f',
+        text: `${trade.side === 'long' ? 'B' : 'S'} ${formatPrice(trade.entry, instrument.digits)}`,
+      });
+      markers.push({
+        id: `exit-${trade.id}`,
+        time: trade.closedAt,
+        position: trade.side === 'long' ? 'aboveBar' : 'belowBar',
+        shape: 'circle',
+        color: trade.pnl >= 0 ? '#149a6e' : '#e15d6f',
+        text: `${formatMoney(trade.pnl)}`,
+      });
+    }
+
+    return markers;
+  }, [instrument.digits, simulation.positions, simulation.trades]);
+
   const delta = legendCandle
     ? ((legendCandle.close - legendCandle.open) / legendCandle.open) * 100
     : 0;
   const progress = lastIndex > 0 ? (cursor / lastIndex) * 100 : 0;
   const sourceLabel = SOURCE_LABELS[source] ?? source;
-  const status = playing ? 'Replaying' : cursor >= lastIndex ? 'Latest bar' : 'Paused';
+  const isLive = mode === 'live';
+  const status = isLive ? 'Live' : playing ? 'Replaying' : cursor >= lastIndex ? 'Latest bar' : 'Paused';
   const controlsDisabled = loading || Boolean(error) || !candles.length;
+  const transportDisabled = controlsDisabled || isLive;
+
+  const liveQuote = useMemo(
+    () => quotes.find((quote) => quote.symbol === symbol) ?? null,
+    [quotes, symbol],
+  );
 
   const goToStart = useCallback(() => {
     setPlaying(false);
@@ -186,23 +431,23 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   }, [lastIndex]);
 
   const togglePlayback = useCallback(() => {
-    if (!candles.length) return;
+    if (!candles.length || isLive) return;
     if (playing) {
       setPlaying(false);
       return;
     }
     if (cursor >= lastIndex) setCursor(0);
     setPlaying(true);
-  }, [candles.length, cursor, lastIndex, playing]);
+  }, [candles.length, cursor, isLive, lastIndex, playing]);
 
   useEffect(() => {
-    if (!playing) return undefined;
+    if (!playing || isLive) return undefined;
     const timer = window.setInterval(
       () => setCursor((value) => Math.min(lastIndex, value + 1)),
       Math.max(100, 820 / speed),
     );
     return () => window.clearInterval(timer);
-  }, [lastIndex, playing, speed]);
+  }, [isLive, lastIndex, playing, speed]);
 
   useEffect(() => {
     if (playing && cursor >= lastIndex) setPlaying(false);
@@ -247,6 +492,67 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     ? new Date(fetchedAt).toLocaleTimeString('en-GB', { timeZone: 'UTC' })
     : null;
 
+  const submitOrder = useCallback(
+    (draft: OrderDraft) => {
+      if (!current) return;
+      const order: PaperOrder = {
+        id: `ord-${current.time}-${draft.side}-${draft.type}-${Date.now()}`,
+        symbol,
+        side: draft.side,
+        type: draft.type,
+        qty: draft.qty,
+        limitPrice: draft.limitPrice,
+        stopPrice: draft.stopPrice,
+        sl: draft.sl,
+        tp: draft.tp,
+        status: 'pending',
+        triggered: false,
+        createdAt: current.time,
+        filledAt: null,
+        fillPrice: null,
+      };
+      setOrders((entries) => [...entries, order]);
+    },
+    [current, symbol],
+  );
+
+  const closePosition = useCallback(
+    (positionId: string) => {
+      if (!current) return;
+      setEvents((entries) => [
+        ...entries,
+        { id: `evt-${positionId}-${current.time}`, type: 'close', positionId, time: current.time },
+      ]);
+    },
+    [current],
+  );
+
+  const cancelOrder = useCallback((orderId: string) => {
+    setOrders((entries) =>
+      entries.map((order) =>
+        order.id === orderId ? { ...order, status: 'cancelled' as const } : order,
+      ),
+    );
+  }, []);
+
+  const modifyPosition = useCallback(
+    (positionId: string, sl: number | null, tp: number | null) => {
+      if (!current) return;
+      setEvents((entries) => [
+        ...entries,
+        {
+          id: `evt-mod-${positionId}-${current.time}`,
+          type: 'modify',
+          positionId,
+          time: current.time,
+          sl,
+          tp,
+        },
+      ]);
+    },
+    [current],
+  );
+
   return (
     <div className="terminal-page">
       <header className="site-header terminal-header">
@@ -261,7 +567,7 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
               </span>
             </a>
             <span className="header-rule" />
-            <span className="page-label">Replay terminal</span>
+            <span className="page-label">Trading terminal</span>
           </div>
           <div className="terminal-header-right">
             <span className={`feed-pill ${error ? 'is-offline' : ''}`}>
@@ -277,7 +583,7 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
       </header>
 
       <main className="terminal-main">
-        <section className="terminal-card" aria-label="Market replay terminal">
+        <section className="terminal-card" aria-label="Market trading terminal">
           <div className="terminal-toolbar">
             <div className="market-picker" ref={pickerRef}>
               <button
@@ -344,7 +650,28 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
               ))}
             </div>
 
+            <IndicatorControls settings={indicators} onChange={setIndicators} />
+
             <div className="terminal-toolbar-right">
+              <div className="mode-switch" role="group" aria-label="Terminal mode">
+                <button
+                  type="button"
+                  className={isLive ? 'is-active' : ''}
+                  aria-pressed={isLive}
+                  onClick={() => setMode('live')}
+                >
+                  <Radio size={13} />
+                  Live
+                </button>
+                <button
+                  type="button"
+                  className={!isLive ? 'is-active' : ''}
+                  aria-pressed={!isLive}
+                  onClick={() => setMode('backtest')}
+                >
+                  Backtest
+                </button>
+              </div>
               <span className="source-pill">{sourceLabel}</span>
               <button
                 type="button"
@@ -359,198 +686,290 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
             </div>
           </div>
 
-          <div className="chart-stage">
-            {!loading && !error && legendCandle ? (
-              <div className="chart-legend" aria-live="polite">
-                <div className="legend-title">
-                  <strong>{symbol}</strong>
-                  <span>{timeframe}</span>
-                  <span className="legend-sep">/</span>
-                  <span className="legend-date">
-                    {formatDateTime(legendCandle.time)} UTC
+          <div className="terminal-body">
+            <div className="chart-column">
+              <div className="chart-stage">
+                {!loading && !error && legendCandle ? (
+                  <div className="chart-legend" aria-live="polite">
+                    <div className="legend-title">
+                      <strong>{symbol}</strong>
+                      <span>{timeframe}</span>
+                      <span className="legend-sep">/</span>
+                      <span className="legend-date">
+                        {formatDateTime(legendCandle.time)} UTC
+                      </span>
+                      {liveQuote ? (
+                        <>
+                          <span className="legend-sep">/</span>
+                          <span className="legend-live">
+                            bid {formatPrice(liveQuote.bid, instrument.digits)}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="legend-values">
+                      <span>
+                        O <b>{formatPrice(legendCandle.open, instrument.digits)}</b>
+                      </span>
+                      <span>
+                        H <b>{formatPrice(legendCandle.high, instrument.digits)}</b>
+                      </span>
+                      <span>
+                        L <b>{formatPrice(legendCandle.low, instrument.digits)}</b>
+                      </span>
+                      <span>
+                        C <b>{formatPrice(legendCandle.close, instrument.digits)}</b>
+                      </span>
+                      <span className={`legend-change ${delta >= 0 ? 'is-up' : 'is-down'}`}>
+                        {formatPercent(delta)}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {!loading && !error ? (
+                  <span className={`chart-status ${playing || isLive ? 'is-playing' : ''}`}>
+                    <span className="chart-status-dot" />
+                    {status}
                   </span>
-                </div>
-                <div className="legend-values">
-                  <span>
-                    O <b>{formatPrice(legendCandle.open, instrument.digits)}</b>
-                  </span>
-                  <span>
-                    H <b>{formatPrice(legendCandle.high, instrument.digits)}</b>
-                  </span>
-                  <span>
-                    L <b>{formatPrice(legendCandle.low, instrument.digits)}</b>
-                  </span>
-                  <span>
-                    C <b>{formatPrice(legendCandle.close, instrument.digits)}</b>
-                  </span>
-                  <span className={`legend-change ${delta >= 0 ? 'is-up' : 'is-down'}`}>
-                    {formatPercent(delta)}
-                  </span>
-                </div>
+                ) : null}
+
+                {loading ? (
+                  <div className="chart-loading">
+                    <div className="loading-chart-art" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                    <div className="loading-copy">
+                      <Loader2 size={16} className="spin" />
+                      <span>
+                        Loading {symbol} · {timeframe}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {!loading && error ? (
+                  <div className="chart-error">
+                    <span className="error-icon">
+                      <AlertCircle size={20} />
+                    </span>
+                    <h2>Chart unavailable</h2>
+                    <p>{error}</p>
+                    <button
+                      type="button"
+                      className="button button-dark button-small"
+                      onClick={() => setReloadKey((value) => value + 1)}
+                    >
+                      <RefreshCw size={14} />
+                      Try again
+                    </button>
+                  </div>
+                ) : null}
+
+                {!loading && !error && current ? (
+                  <PriceChart
+                    candles={visibleCandles}
+                    digits={instrument.digits}
+                    symbol={symbol}
+                    timeframe={timeframe}
+                    fitKey={`${symbol}:${timeframe}:${cursor}`}
+                    indicators={indicators}
+                    levels={chartLevels}
+                    markers={chartMarkers}
+                    onHoverCandle={setHovered}
+                  />
+                ) : null}
               </div>
-            ) : null}
 
-            {!loading && !error ? (
-              <span className={`chart-status ${playing ? 'is-playing' : ''}`}>
-                <span className="chart-status-dot" />
-                {status}
-              </span>
-            ) : null}
-
-            {loading ? (
-              <div className="chart-loading">
-                <div className="loading-chart-art" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <div className="loading-copy">
-                  <Loader2 size={16} className="spin" />
-                  <span>
-                    Loading {symbol} · {timeframe}
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            {!loading && error ? (
-              <div className="chart-error">
-                <span className="error-icon">
-                  <AlertCircle size={20} />
-                </span>
-                <h2>Chart unavailable</h2>
-                <p>{error}</p>
-                <button
-                  type="button"
-                  className="button button-dark button-small"
-                  onClick={() => setReloadKey((value) => value + 1)}
-                >
-                  <RefreshCw size={14} />
-                  Try again
-                </button>
-              </div>
-            ) : null}
-
-            {!loading && !error && current ? (
-              <PriceChart
-                candles={visibleCandles}
-                digits={instrument.digits}
-                symbol={symbol}
-                timeframe={timeframe}
-                fitKey={`${symbol}:${timeframe}:${cursor}`}
-                onHoverCandle={setHovered}
-              />
-            ) : null}
-          </div>
-
-          <div className={`replay-bar ${controlsDisabled ? 'is-disabled' : ''}`}>
-            <div className="transport">
-              <button
-                type="button"
-                className="transport-button"
-                title="Jump to first bar"
-                aria-label="Jump to first bar"
-                onClick={goToStart}
-                disabled={controlsDisabled || cursor === 0}
-              >
-                <SkipBack size={15} />
-              </button>
-              <button
-                type="button"
-                className="transport-button"
-                title="Previous bar"
-                aria-label="Previous bar"
-                onClick={stepBack}
-                disabled={controlsDisabled || cursor === 0}
-              >
-                <ChevronLeft size={17} />
-              </button>
-              <button
-                type="button"
-                className={`play-button ${playing ? 'is-playing' : ''}`}
-                title={playing ? 'Pause replay' : 'Play replay'}
-                aria-label={playing ? 'Pause replay' : 'Play replay'}
-                onClick={togglePlayback}
-                disabled={controlsDisabled}
-              >
-                {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
-              </button>
-              <button
-                type="button"
-                className="transport-button"
-                title="Next bar"
-                aria-label="Next bar"
-                onClick={stepForward}
-                disabled={controlsDisabled || cursor >= lastIndex}
-              >
-                <ChevronRight size={17} />
-              </button>
-              <button
-                type="button"
-                className="transport-button"
-                title="Jump to latest bar"
-                aria-label="Jump to latest bar"
-                onClick={jumpToLatest}
-                disabled={controlsDisabled || cursor >= lastIndex}
-              >
-                <SkipForward size={15} />
-              </button>
-            </div>
-
-            <div className="scrubber">
-              <div className="scrubber-head">
-                <span className="scrubber-date">{dateLabel}</span>
-                <span className="scrubber-count">
-                  {candles.length ? `${cursor + 1} / ${candles.length} bars` : '— bars'}
-                </span>
-              </div>
-              <input
-                type="range"
-                className="replay-range"
-                min={0}
-                max={lastIndex || 0}
-                step={1}
-                value={cursor}
-                style={sliderStyle}
-                aria-label="Replay position"
-                disabled={controlsDisabled}
-                onPointerDown={() => setPlaying(false)}
-                onChange={(event) => setCursor(Number(event.target.value))}
-              />
-              <div className="scrubber-ends">
-                <span>{candles[0] ? formatDateShort(candles[0].time) : '—'}</span>
-                <span>{candles[lastIndex] ? formatDateShort(candles[lastIndex].time) : '—'}</span>
-              </div>
-            </div>
-
-            <div className="replay-options">
-              <button
-                type="button"
-                className="latest-button"
-                onClick={jumpToLatest}
-                disabled={controlsDisabled || cursor >= lastIndex}
-              >
-                Latest
-              </button>
-              <div className="speed-group" role="group" aria-label="Replay speed">
-                {SPEEDS.map((entry) => (
+              <div className={`replay-bar ${controlsDisabled ? 'is-disabled' : ''}`}>
+                <div className="transport">
                   <button
                     type="button"
-                    key={entry}
-                    className={speed === entry ? 'is-active' : ''}
-                    aria-pressed={speed === entry}
-                    onClick={() => setSpeed(entry)}
+                    className="transport-button"
+                    title="Jump to first bar"
+                    aria-label="Jump to first bar"
+                    onClick={goToStart}
+                    disabled={transportDisabled || cursor === 0}
                   >
-                    {entry}×
+                    <SkipBack size={15} />
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className="transport-button"
+                    title="Previous bar"
+                    aria-label="Previous bar"
+                    onClick={stepBack}
+                    disabled={transportDisabled || cursor === 0}
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`play-button ${playing ? 'is-playing' : ''}`}
+                    title={playing ? 'Pause replay' : 'Play replay'}
+                    aria-label={playing ? 'Pause replay' : 'Play replay'}
+                    onClick={togglePlayback}
+                    disabled={controlsDisabled || isLive}
+                  >
+                    {playing ? (
+                      <Pause size={17} fill="currentColor" />
+                    ) : (
+                      <Play size={17} fill="currentColor" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="transport-button"
+                    title="Next bar"
+                    aria-label="Next bar"
+                    onClick={stepForward}
+                    disabled={transportDisabled || cursor >= lastIndex}
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="transport-button"
+                    title="Jump to latest bar"
+                    aria-label="Jump to latest bar"
+                    onClick={jumpToLatest}
+                    disabled={transportDisabled || cursor >= lastIndex}
+                  >
+                    <SkipForward size={15} />
+                  </button>
+                </div>
+
+                <div className="scrubber">
+                  <div className="scrubber-head">
+                    <span className="scrubber-date">{dateLabel}</span>
+                    <span className="scrubber-count">
+                      {candles.length ? `${cursor + 1} / ${candles.length} bars` : '— bars'}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    className="replay-range"
+                    min={0}
+                    max={lastIndex || 0}
+                    step={1}
+                    value={cursor}
+                    style={sliderStyle}
+                    aria-label="Replay position"
+                    disabled={controlsDisabled || isLive}
+                    onPointerDown={() => setPlaying(false)}
+                    onChange={(event) => setCursor(Number(event.target.value))}
+                  />
+                  <div className="scrubber-ends">
+                    <span>{candles[0] ? formatDateShort(candles[0].time) : '—'}</span>
+                    <span>{candles[lastIndex] ? formatDateShort(candles[lastIndex].time) : '—'}</span>
+                  </div>
+                </div>
+
+                <div className="replay-options">
+                  <button
+                    type="button"
+                    className="latest-button"
+                    onClick={jumpToLatest}
+                    disabled={transportDisabled || cursor >= lastIndex}
+                  >
+                    Latest
+                  </button>
+                  <div className="speed-group" role="group" aria-label="Replay speed">
+                    {SPEEDS.map((entry) => (
+                      <button
+                        type="button"
+                        key={entry}
+                        className={speed === entry ? 'is-active' : ''}
+                        aria-pressed={speed === entry}
+                        onClick={() => setSpeed(entry)}
+                      >
+                        {entry}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
+
+            <aside className="trade-panel" aria-label="Trading panel">
+              <OrderTicket
+                symbol={symbol}
+                digits={instrument.digits}
+                pipSize={instrument.pipSize}
+                contractSize={instrument.contractSize}
+                conversion={conversion}
+                price={current?.close ?? 0}
+                initialCapital={initialCapital}
+                disabled={controlsDisabled}
+                onSubmit={submitOrder}
+              />
+
+              <TradeBlotter
+                state={simulation}
+                digits={instrument.digits}
+                pipSize={instrument.pipSize}
+                initialCapital={initialCapital}
+                onClosePosition={closePosition}
+                onCancelOrder={cancelOrder}
+                onModifyPosition={modifyPosition}
+              />
+
+              <section className="panel execution-panel" aria-label="Execution assumptions">
+                <header className="panel-head">
+                  <h2>Execution</h2>
+                </header>
+                <div className="field-row">
+                  <label className="field">
+                    <span>Capital</span>
+                    <input
+                      type="number"
+                      min="100"
+                      step="100"
+                      value={initialCapital}
+                      onChange={(event) => setInitialCapital(Number(event.target.value) || 0)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Commission / lot</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={commissionPerLot}
+                      onChange={(event) => setCommissionPerLot(Number(event.target.value) || 0)}
+                    />
+                  </label>
+                </div>
+                <div className="field-row">
+                  <label className="field">
+                    <span>Spread (pips)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={spreadPips}
+                      onChange={(event) => setSpreadPips(Number(event.target.value) || 0)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Slippage (pips)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={slippagePips}
+                      onChange={(event) => setSlippagePips(Number(event.target.value) || 0)}
+                    />
+                  </label>
+                </div>
+              </section>
+            </aside>
           </div>
         </section>
 

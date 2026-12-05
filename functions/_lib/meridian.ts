@@ -46,13 +46,13 @@ export const INSTRUMENTS: Instrument[] = [
   { symbol: 'EURGBP', description: 'Euro / British Pound', pipSize: 0.0001, contractSize: 100000, digits: 5 },
   { symbol: 'EURNZD', description: 'Euro / New Zealand Dollar', pipSize: 0.0001, contractSize: 100000, digits: 5 },
   { symbol: 'XAGUSD', description: 'Silver / US Dollar', pipSize: 0.01, contractSize: 5000, digits: 3 },
-  { symbol: 'BTCUSD', description: 'Bitcoin / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
-  { symbol: 'ETHUSD', description: 'Ethereum / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
-  { symbol: 'SOLUSD', description: 'Solana / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
-  { symbol: 'BNBUSD', description: 'BNB / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
-  { symbol: 'XRPUSD', description: 'XRP / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
-  { symbol: 'LTCUSD', description: 'Litecoin / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
-  { symbol: 'BCHUSD', description: 'Bitcoin Cash / US Dollar', pipSize: 0.01, contractSize: 1, digits: 2 },
+  { symbol: 'BTCUSD', description: 'Bitcoin / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
+  { symbol: 'ETHUSD', description: 'Ethereum / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
+  { symbol: 'SOLUSD', description: 'Solana / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
+  { symbol: 'BNBUSD', description: 'BNB / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
+  { symbol: 'XRPUSD', description: 'XRP / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
+  { symbol: 'LTCUSD', description: 'Litecoin / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
+  { symbol: 'BCHUSD', description: 'Bitcoin Cash / US Dollar', pipSize: 1, contractSize: 1, digits: 2 },
 ];
 
 export const PUBLIC_SYMBOLS = new Set(INSTRUMENTS.map((entry) => entry.symbol));

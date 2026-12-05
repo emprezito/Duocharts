@@ -38,7 +38,7 @@ function instrumentFor(market: MarketMeta): Instrument {
   return {
     symbol: market.symbol,
     description: market.name,
-    pipSize: crypto ? 0.01 : jpy ? 0.01 : gold ? 0.1 : silver ? 0.01 : 0.0001,
+    pipSize: crypto ? 1 : jpy ? 0.01 : gold ? 0.1 : silver ? 0.01 : 0.0001,
     contractSize: crypto ? 1 : gold ? 100 : silver ? 5000 : 100000,
     digits: crypto ? 2 : jpy ? 3 : gold ? 2 : silver ? 3 : 5,
   };
