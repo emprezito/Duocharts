@@ -4,7 +4,7 @@ import type { IndicatorSettings } from '../types';
 
 export type IndicatorControlsProps = {
   settings: IndicatorSettings;
-  onChange: (settings: IndicatorSettings) => void;
+  onChange: (updater: (current: IndicatorSettings) => IndicatorSettings) => void;
 };
 
 type ToggleKey = keyof IndicatorSettings;
@@ -31,19 +31,23 @@ export function IndicatorControls({ settings, onChange }: IndicatorControlsProps
     PANE_KEYS.filter((entry) => settings[entry.key].enabled).length;
 
   const toggle = (key: ToggleKey) => {
-    const group = settings[key] as { enabled: boolean };
-    onChange({
-      ...settings,
-      [key]: { ...group, enabled: !group.enabled },
-    } as IndicatorSettings);
+    onChange((current) => {
+      const group = current[key] as { enabled: boolean };
+      return {
+        ...current,
+        [key]: { ...group, enabled: !group.enabled },
+      } as IndicatorSettings;
+    });
   };
 
   const setNumber = (key: ToggleKey, field: string, value: number) => {
-    const group = settings[key] as unknown as Record<string, unknown>;
-    onChange({
-      ...settings,
-      [key]: { ...group, [field]: value },
-    } as IndicatorSettings);
+    onChange((current) => {
+      const group = current[key] as unknown as Record<string, unknown>;
+      return {
+        ...current,
+        [key]: { ...group, [field]: value },
+      } as IndicatorSettings;
+    });
   };
 
   return (

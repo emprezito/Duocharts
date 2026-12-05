@@ -37,6 +37,13 @@ function toLineData(points: LinePoint[]) {
   return points.map((point) => ({ time: point.time as UTCTimestamp, value: point.value }));
 }
 
+function percentile(values: number[], ratio: number): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * ratio)));
+  return sorted[index];
+}
+
 export type PriceChartProps = {
   candles: Candle[];
   digits: number;
@@ -187,7 +194,7 @@ export function PriceChart({
       lastValueVisible: false,
     });
     volumeSeries.priceScale().applyOptions({
-      scaleMargins: { top: 0.84, bottom: 0 },
+      scaleMargins: { top: 0.78, bottom: 0 },
     });
 
     const overlay: Record<string, ISeriesApi<'Line'>> = {
@@ -432,14 +439,23 @@ export function PriceChart({
       })),
     );
 
+    const volumeValues = candles
+      .map((candle) => candle.volume)
+      .filter((value) => Number.isFinite(value) && value > 0);
+    const volumeCap = volumeValues.length ? percentile(volumeValues, 0.95) : 1;
+    volumeSeries.applyOptions({
+      autoscaleInfoProvider: () => ({
+        priceRange: { minValue: 0, maxValue: volumeCap },
+      }),
+    });
     volumeSeries.setData(
       candles.map((candle) => ({
         time: candle.time as UTCTimestamp,
-        value: candle.volume,
+        value: Math.min(candle.volume, volumeCap),
         color:
           candle.close >= candle.open
-            ? 'rgba(20, 154, 110, 0.18)'
-            : 'rgba(225, 93, 111, 0.15)',
+            ? 'rgba(20, 154, 110, 0.3)'
+            : 'rgba(225, 93, 111, 0.24)',
       })),
     );
 
