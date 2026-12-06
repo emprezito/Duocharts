@@ -30,6 +30,12 @@ import { loadCandles, loadInstruments, loadQuotes } from '../lib/api';
 import { DEFAULT_TIMEFRAMES, FALLBACK_INSTRUMENTS } from '../lib/markets';
 import { conversionFactor } from '../lib/market';
 import {
+  startMarketStream,
+  type StreamCandle,
+  type StreamState,
+  type StreamTick,
+} from '../lib/stream';
+import {
   formatDateShort,
   formatDateTime,
   formatMoney,
@@ -62,6 +68,8 @@ const LIVE_INTERVALS: Record<string, number> = {
   D1: 1800000,
   W1: 3600000,
 };
+
+const HISTORY_SYNC_INTERVAL = 60000;
 
 const DEFAULT_INDICATORS: IndicatorSettings = {
   sma: { enabled: false, period: 20, color: '#2f6fe0' },
@@ -105,6 +113,44 @@ function mergeCandles(existing: Candle[], incoming: Candle[]): Candle[] {
   return [...merged.values()].sort((a, b) => a.time - b.time);
 }
 
+function mergeStreamCandle(existing: Candle[], incoming: Candle): Candle[] {
+  if (!existing.length) return [incoming];
+
+  const last = existing[existing.length - 1];
+
+  if (incoming.time > last.time) return [...existing, incoming];
+
+  const index = existing.findIndex((candle) => candle.time === incoming.time);
+  if (index < 0) return existing;
+
+  const next = [...existing];
+  next[index] = incoming;
+  return next;
+}
+
+function upsertStreamQuote(existing: Quote[], tick: StreamTick): Quote[] {
+  const quote: Quote = {
+    symbol: tick.symbol,
+    bid: tick.bid,
+    ask: tick.ask,
+    last: tick.last,
+    volume: tick.volume,
+    provider: 'Meridian',
+    timestamp: tick.timestamp,
+    timestamp_ms: tick.timestamp_ms,
+    received_at: tick.received_at,
+    change: null,
+    change_percent: null,
+  };
+
+  const index = existing.findIndex((entry) => entry.symbol === tick.symbol);
+  if (index < 0) return [...existing, quote];
+
+  const next = [...existing];
+  next[index] = { ...next[index], ...quote };
+  return next;
+}
+
 type Mode = 'live' | 'backtest';
 
 type ReplayPageProps = {
@@ -129,6 +175,7 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   const [reloadKey, setReloadKey] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [streamState, setStreamState] = useState<StreamState>('idle');
   const [orders, setOrders] = useState<PaperOrder[]>([]);
   const [events, setEvents] = useState<SimulationEvent[]>([]);
   const [indicators, setIndicators] = useState<IndicatorSettings>(DEFAULT_INDICATORS);
@@ -220,8 +267,41 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   }, [symbol]);
 
   useEffect(() => {
+    if (mode !== 'live') {
+      setStreamState('idle');
+      return undefined;
+    }
+
+    const close = startMarketStream({
+      symbol,
+      timeframe,
+      onCandle: (candle: StreamCandle) => {
+        const next = mergeStreamCandle(candlesRef.current, {
+          time: candle.time,
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close,
+          volume: candle.volume,
+        });
+        if (next === candlesRef.current) return;
+        candlesRef.current = next;
+        setCandles(next);
+        setCursor(next.length - 1);
+      },
+      onTick: (tick: StreamTick) => {
+        setQuotes((current) => upsertStreamQuote(current, tick));
+      },
+      onState: setStreamState,
+    });
+
+    return () => close();
+  }, [mode, symbol, timeframe]);
+
+  useEffect(() => {
     if (mode !== 'live') return undefined;
-    const interval = LIVE_INTERVALS[timeframe] ?? 60000;
+    const streaming = streamState === 'live';
+    const interval = streaming ? HISTORY_SYNC_INTERVAL : LIVE_INTERVALS[timeframe] ?? 60000;
 
     const timer = window.setInterval(() => {
       loadCandles(symbol, timeframe)
@@ -240,7 +320,7 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     }, interval);
 
     return () => window.clearInterval(timer);
-  }, [mode, symbol, timeframe]);
+  }, [mode, streamState, symbol, timeframe]);
 
   useEffect(() => {
     if (mode === 'live') {
@@ -401,7 +481,18 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   const progress = lastIndex > 0 ? (cursor / lastIndex) * 100 : 0;
   const sourceLabel = SOURCE_LABELS[source] ?? source;
   const isLive = mode === 'live';
-  const status = isLive ? 'Live' : playing ? 'Replaying' : cursor >= lastIndex ? 'Latest bar' : 'Paused';
+  const streaming = streamState === 'live';
+  const status = isLive
+    ? streaming
+      ? 'Live · Streaming'
+      : streamState === 'reconnecting' || streamState === 'connecting'
+        ? 'Live · Reconnecting'
+        : 'Live · Polling'
+    : playing
+      ? 'Replaying'
+      : cursor >= lastIndex
+        ? 'Latest bar'
+        : 'Paused';
   const controlsDisabled = loading || Boolean(error) || !candles.length;
   const transportDisabled = controlsDisabled || isLive;
 

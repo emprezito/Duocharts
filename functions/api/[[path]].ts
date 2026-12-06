@@ -8,6 +8,7 @@ import {
   UpstreamError,
   authenticatedCandles,
   hasApiKey,
+  issueWsToken,
   normalizeCandles,
   normalizeSymbol,
   normalizeTimeframe,
@@ -15,6 +16,7 @@ import {
   publicCandles,
   upstreamBase,
   upstreamJson,
+  websocketBase,
   type Env,
 } from '../_lib/meridian';
 
@@ -52,6 +54,29 @@ function failure(error: unknown): Response {
   }
 
   return json({ error: message }, status);
+}
+
+function hostFamily(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./, '');
+}
+
+function resolveStreamOrigin(request: Request, url: URL): string | null {
+  const ownHost = hostFamily(url.hostname);
+  const header = request.headers.get('origin');
+
+  const candidate = header?.trim() || url.origin;
+
+  try {
+    const parsed = new URL(candidate);
+    const local = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+
+    if (!local && parsed.protocol !== 'https:') return null;
+    if (!local && hostFamily(parsed.hostname) !== ownHost) return null;
+
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
@@ -149,6 +174,27 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         source,
         candles: normalizeCandles(rows),
         fetchedAt: new Date().toISOString(),
+      });
+    }
+
+    if (url.pathname === '/api/ws-token') {
+      if (!hasApiKey(env)) {
+        return json({ error: 'Streaming requires an authenticated Meridian plan' }, 503);
+      }
+
+      const origin = resolveStreamOrigin(request, url);
+
+      if (!origin) {
+        return json({ error: 'Streaming is only available from the NoizLabs app' }, 403);
+      }
+
+      const issued = await issueWsToken(env, origin);
+
+      return json({
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        url: `${websocketBase(env)}/ws/v1/market`,
+        origin,
       });
     }
 

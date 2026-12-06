@@ -170,6 +170,84 @@ export function publicCandles(
   return upstreamJson(env, `/api/v1/public/candles?${query.toString()}`);
 }
 
+export function websocketBase(env: Env): string {
+  return upstreamBase(env)
+    .replace(/^https:\/\//, 'wss://')
+    .replace(/^http:\/\//, 'ws://');
+}
+
+export type WsToken = {
+  token: string;
+  expiresAt: number;
+};
+
+export async function issueWsToken(env: Env, origin: string): Promise<WsToken> {
+  const apiKey = (env.MERIDIAN_API_KEY || '').trim();
+
+  if (!apiKey) {
+    throw new UpstreamError('Streaming requires an authenticated Meridian plan', 503);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  let response: Response;
+
+  try {
+    response = await fetch(`${upstreamBase(env)}/api/v1/auth/ws-token`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'X-API-Key': apiKey,
+      },
+      body: JSON.stringify({ origin }),
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    const timedOut = cause instanceof Error && cause.name === 'AbortError';
+    throw new UpstreamError(
+      timedOut ? 'Market data request timed out' : 'Could not reach the market data feed',
+      timedOut ? 504 : 502,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const text = await response.text();
+  let body: unknown = null;
+
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+
+  if (!response.ok) {
+    const record = asRecord(body);
+    const detail = record?.detail;
+    const detailRecord = asRecord(detail);
+    const message =
+      (detailRecord && (detailRecord.message || detailRecord.code)) ||
+      (typeof detail === 'string' ? detail : null) ||
+      `Could not issue a streaming token (${response.status})`;
+    throw new UpstreamError(String(message), response.status, detail);
+  }
+
+  const record = asRecord(body);
+  const token = String(record?.token || '');
+
+  if (!token) {
+    throw new UpstreamError('Could not issue a streaming token', 502);
+  }
+
+  return {
+    token,
+    expiresAt: Number(record?.expires_at || 0),
+  };
+}
+
 export function authenticatedCandles(
   env: Env,
   symbol: string,
