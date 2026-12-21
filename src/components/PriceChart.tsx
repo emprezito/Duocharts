@@ -138,7 +138,7 @@ export function PriceChart({
       layout: {
         background: { type: ColorType.Solid, color: '#ffffff' },
         textColor: '#818b7f',
-        fontFamily: "'DM Mono', monospace",
+        fontFamily: "'Trebuchet MS', Arial, sans-serif",
         fontSize: 10,
         attributionLogo: true,
       },
@@ -569,13 +569,13 @@ export function PriceChart({
           text: symbol,
           color: 'rgba(23, 32, 20, 0.045)',
           fontSize: 74,
-          fontFamily: 'Manrope, sans-serif',
+          fontFamily: 'Trebuchet MS, Arial, sans-serif',
         },
         {
           text: timeframe,
           color: 'rgba(23, 32, 20, 0.035)',
           fontSize: 18,
-          fontFamily: "'DM Mono', monospace",
+          fontFamily: "'Trebuchet MS', Arial, sans-serif",
         },
       ],
     });
@@ -589,3 +589,4 @@ export function PriceChart({
     />
   );
 }
+

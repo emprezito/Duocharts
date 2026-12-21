@@ -206,6 +206,7 @@ export type ChartLevel = {
 export type ChartMarker = {
   id: string;
   time: number;
+  price?: number;
   position: 'aboveBar' | 'belowBar';
   shape: 'arrowUp' | 'arrowDown' | 'circle' | 'square';
   color: string;

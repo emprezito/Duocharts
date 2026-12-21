@@ -36,6 +36,24 @@ const INSTRUMENTS = [
   { symbol: 'XAGUSD', description: 'Silver / US Dollar', pipSize: 0.01, contractSize: 5000, digits: 3 },
 ];
 
+const STANDARD_TIMEFRAMES = new Set(Object.keys(TIMEFRAMES));
+
+/**
+ * Length of a Meridian timeframe in seconds, or null when unsupported.
+ * Meridian accepts M{n}, H{n} and D{n} between 1 minute and 366 days, plus W1.
+ */
+function timeframeSeconds(timeframe) {
+  const match = /^([MHDW])(\d+)$/.exec(timeframe);
+  if (!match) return null;
+  const count = Number(match[2]);
+  if (!Number.isInteger(count) || count < 1) return null;
+  if (match[1] === 'W' && count !== 1) return null;
+  const unitSeconds =
+    match[1] === 'M' ? 60 : match[1] === 'H' ? 3600 : match[1] === 'D' ? 86400 : 604800;
+  const seconds = count * unitSeconds;
+  return seconds >= 60 && seconds <= 366 * 86400 ? seconds : null;
+}
+
 const PUBLIC_SYMBOLS = new Set(INSTRUMENTS.map((entry) => entry.symbol));
 const MAX_LIMIT_PUBLIC = 240;
 const MAX_LIMIT_PRIVATE = 5000;
@@ -76,7 +94,9 @@ async function upstreamJson(pathname, options = {}) {
   const headers = { accept: 'application/json', ...(options.headers || {}) };
   if (API_KEY) headers['X-API-Key'] = API_KEY;
   const response = await fetch(`${UPSTREAM}${pathname}`, {
+    method: options.method || 'GET',
     headers,
+    body: options.body,
     signal: AbortSignal.timeout(options.timeoutMs || 20000),
   });
   const text = await response.text();
@@ -113,7 +133,7 @@ function publicCandles(symbol, timeframe, priceType, limit) {
 }
 
 function authenticatedCandles(symbol, timeframe, priceType, limit) {
-  const seconds = TIMEFRAMES[timeframe];
+  const seconds = timeframeSeconds(timeframe) ?? 3600;
   const end = new Date();
   const start = new Date(end.getTime() - seconds * 1000 * (limit + 5));
   const query = new URLSearchParams({
@@ -172,19 +192,98 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/symbols', (req, res) => {
-  res.json({ instruments: INSTRUMENTS, timeframes: Object.keys(TIMEFRAMES) });
+function mapInstruments(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => row && typeof row === 'object' && row.enabled !== false && row.symbol)
+    .map((row) => {
+      const digits = Number(row.digits) >= 0 ? Number(row.digits) : 5;
+      const pipExponent = digits === 5 || digits === 3 ? digits - 1 : digits;
+      return {
+        symbol: String(row.symbol),
+        description: String(row.metadata?.description || row.symbol),
+        pipSize: 10 ** -pipExponent,
+        contractSize: Number(row.contract_size) || 1,
+        digits,
+      };
+    })
+    .sort((left, right) => left.symbol.localeCompare(right.symbol));
+}
+
+async function instrumentsPayload() {
+  return cached('instruments', 300000, async () => {
+    if (!API_KEY) return INSTRUMENTS;
+    const payload = await upstreamJson('/api/v1/instruments');
+    const mapped = mapInstruments(payload);
+    return mapped.length ? mapped : INSTRUMENTS;
+  }).catch(() => INSTRUMENTS);
+}
+
+app.get('/api/symbols', async (req, res, next) => {
+  try {
+    res.json({ instruments: await instrumentsPayload(), timeframes: Object.keys(TIMEFRAMES) });
+  } catch (error) {
+    next(error);
+  }
 });
+
+async function dailyCloses(symbol) {
+  return cached(`daily:${symbol}`, 300000, async () => {
+    const data = API_KEY
+      ? await authenticatedCandles(symbol, 'D1', 'bid', 3)
+      : await publicCandles(symbol, 'D1', 'bid', 3);
+    return normalizeCandles(data && data.candles).map((row) => row.close);
+  }).catch(() => []);
+}
 
 app.get('/api/quotes', async (req, res, next) => {
   try {
     const requested = parseQuoteSymbols(req.query.symbols);
-    const payload = await cached('quotes', 1000, () => upstreamJson('/api/v1/public/quotes'));
-    const rows = Array.isArray(payload) ? payload : [];
-    const filtered = requested.length
-      ? rows.filter((quote) => requested.includes(normalizeSymbol(quote.symbol)))
-      : rows;
-    res.json({ quotes: filtered, fetchedAt: new Date().toISOString() });
+    let rows = [];
+
+    try {
+      if (API_KEY && requested.length) {
+        const query = requested.map((symbol) => `symbol=${encodeURIComponent(symbol)}`).join('&');
+        const payload = await cached(`quotes:auth:${query}`, 1000, () =>
+          upstreamJson(`/api/v1/quotes?${query}`),
+        );
+        rows = Array.isArray(payload) ? payload : [];
+      } else {
+        const payload = await cached('quotes', 1000, () => upstreamJson('/api/v1/public/quotes'));
+        rows = Array.isArray(payload) ? payload : [];
+      }
+    } catch {
+      rows = [];
+    }
+
+    const symbols = requested.length
+      ? requested
+      : [...new Set(rows.map((quote) => normalizeSymbol(quote.symbol)))];
+
+    const quotes = [];
+    for (const symbol of symbols) {
+      const row =
+        rows.find((quote) => normalizeSymbol(quote.symbol) === symbol) ||
+        rows.find((quote) => normalizeSymbol(quote.symbol).replace(/M$/, '') === symbol);
+      const bid = Number(row?.bid) || 0;
+      const ask = Number(row?.ask) || 0;
+      const closes = await dailyCloses(symbol);
+      const prev = closes.length > 1 ? closes[closes.length - 2] : null;
+      let last =
+        Number(row?.last) > 0 ? Number(row.last) : bid && ask ? (bid + ask) / 2 : bid || ask;
+      if (!last) last = closes[closes.length - 1] ?? 0;
+      if (!last) continue;
+      quotes.push({
+        ...(row || {}),
+        symbol,
+        bid: bid || last,
+        ask: ask || last,
+        last,
+        change: prev ? last - prev : null,
+        change_percent: prev ? ((last - prev) / prev) * 100 : null,
+      });
+    }
+
+    res.json({ quotes, fetchedAt: new Date().toISOString() });
   } catch (error) {
     next(error);
   }
@@ -200,11 +299,18 @@ app.get('/api/candles', async (req, res, next) => {
     if (!symbol) {
       return res.status(400).json({ error: 'A symbol is required' });
     }
-    if (!TIMEFRAMES[timeframe]) {
+    if (!timeframeSeconds(timeframe)) {
       return res.status(400).json({ error: `Unsupported timeframe ${timeframe}` });
     }
     if (priceType !== 'bid' && priceType !== 'ask') {
       return res.status(400).json({ error: 'price_type must be bid or ask' });
+    }
+
+    const customTimeframe = !STANDARD_TIMEFRAMES.has(timeframe);
+    if (customTimeframe && !API_KEY) {
+      return res
+        .status(400)
+        .json({ error: `Custom timeframe ${timeframe} requires an authenticated Meridian plan` });
     }
 
     const maximum = API_KEY ? MAX_LIMIT_PRIVATE : MAX_LIMIT_PUBLIC;
@@ -218,7 +324,7 @@ app.get('/api/candles', async (req, res, next) => {
         try {
           data = await authenticatedCandles(symbol, timeframe, priceType, limit);
         } catch (error) {
-          if (!PUBLIC_SYMBOLS.has(symbol)) throw error;
+          if (customTimeframe || !PUBLIC_SYMBOLS.has(symbol)) throw error;
           source = 'public-fallback';
           data = await publicCandles(symbol, timeframe, priceType, Math.min(limit, MAX_LIMIT_PUBLIC));
         }
@@ -243,6 +349,76 @@ app.get('/api/candles', async (req, res, next) => {
 
     res.set('Cache-Control', 'no-store');
     res.json(payload);
+  } catch (error) {
+    next(error);
+  }
+});
+
+function requireApiKey(res) {
+  if (API_KEY) return true;
+  res
+    .status(503)
+    .json({ error: 'Alerts and the economic calendar require an authenticated Meridian plan' });
+  return false;
+}
+
+app.get('/api/alerts', async (req, res, next) => {
+  if (!requireApiKey(res)) return;
+  try {
+    const query = new URLSearchParams();
+    for (const name of ['status', 'limit']) {
+      const value = req.query[name];
+      if (value) query.set(name, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    res.json(await upstreamJson(`/api/v1/alerts${suffix}`));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/alerts', express.json({ limit: '16kb' }), async (req, res, next) => {
+  if (!requireApiKey(res)) return;
+  try {
+    const payload = await upstreamJson('/api/v1/alerts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(req.body || {}),
+    });
+    res.status(201).json(payload);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/alerts/:id', async (req, res, next) => {
+  if (!requireApiKey(res)) return;
+  try {
+    const payload = await upstreamJson(`/api/v1/alerts/${encodeURIComponent(req.params.id)}`, {
+      method: 'DELETE',
+    });
+    res.json(payload || { ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/calendar', async (req, res, next) => {
+  if (!requireApiKey(res)) return;
+  try {
+    const query = new URLSearchParams();
+    for (const name of ['start', 'end', 'impact']) {
+      const value = req.query[name];
+      if (value) query.set(name, String(value));
+    }
+    const currency = req.query.currency;
+    for (const value of Array.isArray(currency) ? currency : currency ? [currency] : []) {
+      query.append('currency', String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    res.json(
+      await cached(`calendar:${suffix}`, 60000, () => upstreamJson(`/api/v1/calendar${suffix}`)),
+    );
   } catch (error) {
     next(error);
   }

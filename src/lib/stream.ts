@@ -26,6 +26,7 @@ export type StreamTick = {
 export type MarketStreamOptions = {
   symbol: string;
   timeframe: string;
+  quoteSymbols?: string[];
   onCandle: (candle: StreamCandle) => void;
   onTick: (tick: StreamTick) => void;
   onState: (state: StreamState) => void;
@@ -225,10 +226,15 @@ export function startMarketStream(options: MarketStreamOptions): () => void {
       const data = record?.data;
 
       if (kind === 'connected') {
+        const symbols = [normalizeSymbol(options.symbol)];
+        for (const extra of options.quoteSymbols ?? []) {
+          const normalized = normalizeSymbol(extra);
+          if (normalized && !symbols.includes(normalized)) symbols.push(normalized);
+        }
         next.send(
           JSON.stringify({
             action: 'subscribe',
-            symbols: [options.symbol],
+            symbols,
             channels: ['tick', 'candle'],
           }),
         );
@@ -242,9 +248,11 @@ export function startMarketStream(options: MarketStreamOptions): () => void {
 
       if (kind === 'tick') {
         const tick = parseStreamTick(data);
-        if (tick && tick.symbol === normalizeSymbol(options.symbol)) {
-          options.onTick(tick);
-        }
+        if (!tick) return;
+        const subscribed =
+          tick.symbol === normalizeSymbol(options.symbol) ||
+          (options.quoteSymbols ?? []).some((entry) => normalizeSymbol(entry) === tick.symbol);
+        if (subscribed) options.onTick(tick);
         return;
       }
 

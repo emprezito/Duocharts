@@ -22,16 +22,27 @@ export type Candle = {
 
 export const TIMEFRAMES = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'];
 
-const TIMEFRAME_SECONDS: Record<string, number> = {
-  M1: 60,
-  M5: 300,
-  M15: 900,
-  M30: 1800,
-  H1: 3600,
-  H4: 14400,
-  D1: 86400,
-  W1: 604800,
-};
+const STANDARD_TIMEFRAMES = new Set(TIMEFRAMES);
+
+/**
+ * Length of a Meridian timeframe in seconds, or null when unsupported.
+ * Meridian accepts M{n}, H{n} and D{n} between 1 minute and 366 days, plus W1.
+ */
+export function timeframeSeconds(timeframe: string): number | null {
+  const match = /^([MHDW])(\d+)$/.exec(timeframe);
+  if (!match) return null;
+  const count = Number(match[2]);
+  if (!Number.isInteger(count) || count < 1) return null;
+  if (match[1] === 'W' && count !== 1) return null;
+  const unitSeconds =
+    match[1] === 'M' ? 60 : match[1] === 'H' ? 3600 : match[1] === 'D' ? 86400 : 604800;
+  const seconds = count * unitSeconds;
+  return seconds >= 60 && seconds <= 366 * 86400 ? seconds : null;
+}
+
+export function isStandardTimeframe(timeframe: string): boolean {
+  return STANDARD_TIMEFRAMES.has(timeframe);
+}
 
 export const INSTRUMENTS: Instrument[] = [
   { symbol: 'EURUSD', description: 'Euro / US Dollar', pipSize: 0.0001, contractSize: 100000, digits: 5 },
@@ -105,8 +116,9 @@ export async function upstreamJson(
   env: Env,
   pathname: string,
   timeoutMs = 20000,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
 ): Promise<unknown> {
-  const headers = new Headers({ accept: 'application/json' });
+  const headers = new Headers({ accept: 'application/json', ...(init.headers || {}) });
   const apiKey = (env.MERIDIAN_API_KEY || '').trim();
   if (apiKey) headers.set('X-API-Key', apiKey);
 
@@ -116,7 +128,9 @@ export async function upstreamJson(
 
   try {
     response = await fetch(`${upstreamBase(env)}${pathname}`, {
+      method: init.method || 'GET',
       headers,
+      body: init.body,
       signal: controller.signal,
     });
   } catch (cause) {
@@ -255,7 +269,7 @@ export function authenticatedCandles(
   priceType: string,
   limit: number,
 ): Promise<unknown> {
-  const seconds = TIMEFRAME_SECONDS[timeframe];
+  const seconds = timeframeSeconds(timeframe) ?? 3600;
   const end = new Date();
   const start = new Date(end.getTime() - seconds * 1000 * (limit + 5));
   const query = new URLSearchParams({

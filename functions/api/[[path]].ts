@@ -8,12 +8,14 @@ import {
   UpstreamError,
   authenticatedCandles,
   hasApiKey,
+  isStandardTimeframe,
   issueWsToken,
   normalizeCandles,
   normalizeSymbol,
   normalizeTimeframe,
   parseQuoteSymbols,
   publicCandles,
+  timeframeSeconds,
   upstreamBase,
   upstreamJson,
   websocketBase,
@@ -56,6 +58,17 @@ function failure(error: unknown): Response {
   return json({ error: message }, status);
 }
 
+const memo = new Map<string, { expires: number; value: unknown }>();
+
+function memoized<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && hit.expires > Date.now()) return Promise.resolve(hit.value as T);
+  return load().then((value) => {
+    memo.set(key, { expires: Date.now() + ttlMs, value });
+    return value;
+  });
+}
+
 function hostFamily(hostname: string): string {
   return hostname.toLowerCase().replace(/^www\./, '');
 }
@@ -81,12 +94,13 @@ function resolveStreamOrigin(request: Request, url: URL): string | null {
 
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
+  const url = new URL(request.url);
+  const method = request.method;
+  const alertsWrite = url.pathname.startsWith('/api/alerts') && (method === 'POST' || method === 'DELETE');
 
-  if (request.method !== 'GET') {
+  if (method !== 'GET' && !alertsWrite) {
     return json({ error: 'Method not allowed' }, 405);
   }
-
-  const url = new URL(request.url);
 
   try {
     if (url.pathname === '/api/health') {
@@ -100,20 +114,87 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
 
     if (url.pathname === '/api/symbols') {
-      return json({ instruments: INSTRUMENTS, timeframes: TIMEFRAMES });
+      const instruments = await memoized('instruments', 300000, async () => {
+        if (!hasApiKey(env)) return INSTRUMENTS;
+        const payload = await upstreamJson(env, '/api/v1/instruments');
+        const rows = Array.isArray(payload) ? (payload as Record<string, unknown>[]) : [];
+        const mapped = rows
+          .filter((row) => row && typeof row === 'object' && row.enabled !== false && row.symbol)
+          .map((row) => {
+            const digits = Number(row.digits) >= 0 ? Number(row.digits) : 5;
+            const pipExponent = digits === 5 || digits === 3 ? digits - 1 : digits;
+            const metadata = (row.metadata ?? {}) as Record<string, unknown>;
+            return {
+              symbol: String(row.symbol),
+              description: String(metadata.description || row.symbol),
+              pipSize: 10 ** -pipExponent,
+              contractSize: Number(row.contract_size) || 1,
+              digits,
+            };
+          })
+          .sort((left, right) => left.symbol.localeCompare(right.symbol));
+        return mapped.length ? mapped : INSTRUMENTS;
+      }).catch(() => INSTRUMENTS);
+      return json({ instruments, timeframes: TIMEFRAMES });
     }
 
     if (url.pathname === '/api/quotes') {
       const requested = parseQuoteSymbols(url.searchParams.get('symbols'));
-      const payload = await upstreamJson(env, '/api/v1/public/quotes');
-      const rows = Array.isArray(payload) ? payload : [];
-      const quotes = requested.length
-        ? rows.filter((quote) => {
-            if (!quote || typeof quote !== 'object') return false;
-            const symbol = (quote as { symbol?: unknown }).symbol;
-            return requested.includes(normalizeSymbol(symbol));
-          })
-        : rows;
+      let rows: Record<string, unknown>[] = [];
+
+      try {
+        if (hasApiKey(env) && requested.length) {
+          const query = requested.map((symbol) => `symbol=${encodeURIComponent(symbol)}`).join('&');
+          const payload = await memoized(`quotes:auth:${query}`, 1000, () =>
+            upstreamJson(env, `/api/v1/quotes?${query}`),
+          );
+          rows = Array.isArray(payload) ? (payload as Record<string, unknown>[]) : [];
+        } else {
+          const payload = await memoized('quotes:public', 1000, () =>
+            upstreamJson(env, '/api/v1/public/quotes'),
+          );
+          rows = Array.isArray(payload) ? (payload as Record<string, unknown>[]) : [];
+        }
+      } catch {
+        rows = [];
+      }
+
+      const symbols = requested.length
+        ? requested
+        : [...new Set(rows.map((quote) => normalizeSymbol(quote.symbol)))];
+
+      const quotes: Record<string, unknown>[] = [];
+      for (const symbol of symbols) {
+        const row =
+          rows.find((quote) => normalizeSymbol(quote.symbol) === symbol) ||
+          rows.find((quote) => normalizeSymbol(quote.symbol).replace(/M$/, '') === symbol);
+        const bid = Number(row?.bid) || 0;
+        const ask = Number(row?.ask) || 0;
+        const closes = await memoized(`daily:${symbol}`, 300000, async () => {
+          const data = hasApiKey(env)
+            ? await authenticatedCandles(env, symbol, 'D1', 'bid', 3)
+            : await publicCandles(env, symbol, 'D1', 'bid', 3);
+          return normalizeCandles(
+            data && typeof data === 'object' && 'candles' in data
+              ? (data as { candles: unknown }).candles
+              : [],
+          ).map((entry) => entry.close);
+        }).catch(() => [] as number[]);
+        const prev = closes.length > 1 ? closes[closes.length - 2] : null;
+        let last =
+          Number(row?.last) > 0 ? Number(row?.last) : bid && ask ? (bid + ask) / 2 : bid || ask;
+        if (!last) last = closes[closes.length - 1] ?? 0;
+        if (!last) continue;
+        quotes.push({
+          ...(row || {}),
+          symbol,
+          bid: bid || last,
+          ask: ask || last,
+          last,
+          change: prev ? last - prev : null,
+          change_percent: prev ? ((last - prev) / prev) * 100 : null,
+        });
+      }
 
       return json({ quotes, fetchedAt: new Date().toISOString() });
     }
@@ -127,11 +208,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (!symbol) {
         return json({ error: 'A symbol is required' }, 400);
       }
-      if (!TIMEFRAMES.includes(timeframe)) {
+      if (!timeframeSeconds(timeframe)) {
         return json({ error: `Unsupported timeframe ${timeframe}` }, 400);
       }
       if (priceType !== 'bid' && priceType !== 'ask') {
         return json({ error: 'price_type must be bid or ask' }, 400);
+      }
+
+      const customTimeframe = !isStandardTimeframe(timeframe);
+      if (customTimeframe && !hasApiKey(env)) {
+        return json(
+          { error: `Custom timeframe ${timeframe} requires an authenticated Meridian plan` },
+          400,
+        );
       }
 
       const maximum = hasApiKey(env) ? MAX_LIMIT_PRIVATE : MAX_LIMIT_PUBLIC;
@@ -150,7 +239,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         try {
           data = await authenticatedCandles(env, symbol, timeframe, priceType, limit);
         } catch (error) {
-          if (!PUBLIC_SYMBOLS.has(symbol)) throw error;
+          if (customTimeframe || !PUBLIC_SYMBOLS.has(symbol)) throw error;
           source = 'public-fallback';
           data = await publicCandles(env, symbol, timeframe, priceType, Math.min(limit, MAX_LIMIT_PUBLIC));
         }
@@ -175,6 +264,62 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         candles: normalizeCandles(rows),
         fetchedAt: new Date().toISOString(),
       });
+    }
+
+    if (url.pathname === '/api/alerts') {
+      if (!hasApiKey(env)) {
+        return json({ error: 'Alerts require an authenticated Meridian plan' }, 503);
+      }
+      if (method === 'GET') {
+        const query = new URLSearchParams();
+        for (const name of ['status', 'limit']) {
+          const value = url.searchParams.get(name);
+          if (value) query.set(name, value);
+        }
+        const suffix = query.toString() ? `?${query.toString()}` : '';
+        return json(await upstreamJson(env, `/api/v1/alerts${suffix}`));
+      }
+      if (method === 'POST') {
+        const body = await request.text();
+        const payload = await upstreamJson(env, '/api/v1/alerts', 20000, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: body || '{}',
+        });
+        return json(payload, 201);
+      }
+      return json({ error: 'Method not allowed' }, 405);
+    }
+
+    if (url.pathname.startsWith('/api/alerts/') && method === 'DELETE') {
+      if (!hasApiKey(env)) {
+        return json({ error: 'Alerts require an authenticated Meridian plan' }, 503);
+      }
+      const alertId = decodeURIComponent(url.pathname.slice('/api/alerts/'.length));
+      if (!alertId) return json({ error: 'An alert id is required' }, 400);
+      const payload = await upstreamJson(
+        env,
+        `/api/v1/alerts/${encodeURIComponent(alertId)}`,
+        20000,
+        { method: 'DELETE' },
+      );
+      return json(payload ?? { ok: true });
+    }
+
+    if (url.pathname === '/api/calendar') {
+      if (!hasApiKey(env)) {
+        return json({ error: 'The economic calendar requires an authenticated Meridian plan' }, 503);
+      }
+      const query = new URLSearchParams();
+      for (const name of ['start', 'end', 'impact']) {
+        const value = url.searchParams.get(name);
+        if (value) query.set(name, value);
+      }
+      for (const value of url.searchParams.getAll('currency')) {
+        query.append('currency', value);
+      }
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return json(await upstreamJson(env, `/api/v1/calendar${suffix}`));
     }
 
     if (url.pathname === '/api/ws-token') {

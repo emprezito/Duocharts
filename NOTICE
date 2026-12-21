@@ -12,8 +12,17 @@ https://github.com/tradingview/lightweight-charts
 A copy of the Apache License, Version 2.0 is included at
 public/licenses/lightweight-charts.txt.
 
+TradingView Advanced Charts
+Copyright TradingView, Inc.
+Used under the license granted to NoizLabs. The library is served at runtime
+from public/charting_library and is not redistributed with this repository.
+
+Flag icons are served locally from flagcdn.com.
+Cryptocurrency icons come from cryptocurrency-icons (MIT),
+https://github.com/spothq/cryptocurrency-icons.
+
 Market data is provided by Meridian FX (https://meridianfxdata.site) and is
 subject to the terms of the data provider.
 
-TradingView and Lightweight Charts are trademarks of TradingView, Inc.
-NoizLabs is not affiliated with TradingView, Inc. or Meridian FX.
+TradingView, Lightweight Charts and Advanced Charts are trademarks of
+TradingView, Inc. NoizLabs is not affiliated with TradingView, Inc. or Meridian FX.
