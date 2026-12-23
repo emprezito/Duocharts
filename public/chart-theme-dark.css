@@ -1,0 +1,25 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+
+body,
+button,
+input,
+select,
+textarea {
+  font-family: 'Poppins', 'Trebuchet MS', Arial, sans-serif;
+}
+
+/* The library keeps light backgrounds on these chrome elements in dark theme.
+   Class hashes are stable for the pinned charting_library in public/. */
+[class*='titlesWrapper-'],
+[class*='statusesWrapper-'],
+[class*='valuesWrapper-'] {
+  background: transparent !important;
+}
+
+[class*='scrollWrap-ZZBfTDg8'] [class*='inner-yXa85odl'] {
+  background: #131722 !important;
+}
+
+[class*='skeleton-'] {
+  background: #2a2e39 !important;
+}

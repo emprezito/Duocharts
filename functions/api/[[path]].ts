@@ -1,12 +1,13 @@
 import {
   DEFAULT_LIMIT,
+  FULL_HISTORY_MAX,
   INSTRUMENTS,
-  MAX_LIMIT_PRIVATE,
   MAX_LIMIT_PUBLIC,
   PUBLIC_SYMBOLS,
   TIMEFRAMES,
   UpstreamError,
   authenticatedCandles,
+  authenticatedCandlesPaged,
   hasApiKey,
   isStandardTimeframe,
   issueWsToken,
@@ -223,21 +224,24 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         );
       }
 
-      const maximum = hasApiKey(env) ? MAX_LIMIT_PRIVATE : MAX_LIMIT_PUBLIC;
-      const limit = Math.max(
-        1,
-        Math.min(
-          Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : DEFAULT_LIMIT,
-          maximum,
-        ),
-      );
+      const fullHistory = url.searchParams.get('full') === '1' && hasApiKey(env);
+      const maximum = hasApiKey(env) ? FULL_HISTORY_MAX : MAX_LIMIT_PUBLIC;
+      const limit = fullHistory
+        ? Infinity
+        : Math.max(
+            1,
+            Math.min(
+              Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : DEFAULT_LIMIT,
+              maximum,
+            ),
+          );
 
       let source = 'meridian';
       let data: unknown;
 
       if (hasApiKey(env)) {
         try {
-          data = await authenticatedCandles(env, symbol, timeframe, priceType, limit);
+          data = await authenticatedCandlesPaged(env, symbol, timeframe, priceType, limit);
         } catch (error) {
           if (customTimeframe || !PUBLIC_SYMBOLS.has(symbol)) throw error;
           source = 'public-fallback';

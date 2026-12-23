@@ -4,6 +4,7 @@ import {
   AlertCircle,
   CalendarDays,
   Code2,
+  Gauge,
   List,
   Loader2,
   RefreshCw,
@@ -13,7 +14,8 @@ import { AlertsPanel } from './AlertsPanel';
 import { CalendarPanel } from './CalendarPanel';
 import { ScriptsPanel } from './ScriptsPanel';
 import { WatchlistPanel } from './WatchlistPanel';
-import { loadCandles, loadQuotes } from '../lib/api';
+import { BiasPanel } from './BiasPanel';
+import { loadCandles, loadFullHistory, loadQuotes } from '../lib/api';
 import { FALLBACK_INSTRUMENTS } from '../lib/markets';
 import { startMarketStream, type StreamCandle, type StreamTick } from '../lib/stream';
 import { readWatchlist, writeWatchlist } from '../lib/watchlist';
@@ -23,7 +25,7 @@ import type { Candle, Instrument } from '../types';
 const HISTORY_SYNC_INTERVAL = 30000;
 const REPLAY_INTERVAL_MS = 400;
 
-type ChartPanel = 'watchlist' | 'alerts' | 'calendar' | 'scripts';
+type ChartPanel = 'watchlist' | 'alerts' | 'calendar' | 'scripts' | 'bias';
 
 export type MarketChartProps = {
   symbol: string;
@@ -40,7 +42,24 @@ function mergeCandles(existing: Candle[], incoming: Candle[]): Candle[] {
   if (!existing.length) return incoming;
   const merged = new Map<number, Candle>();
   for (const candle of existing) merged.set(candle.time, candle);
-  for (const candle of incoming) merged.set(candle.time, candle);
+
+  let changed = false;
+  for (const candle of incoming) {
+    const current = merged.get(candle.time);
+    if (
+      !current ||
+      current.open !== candle.open ||
+      current.high !== candle.high ||
+      current.low !== candle.low ||
+      current.close !== candle.close ||
+      current.volume !== candle.volume
+    ) {
+      merged.set(candle.time, candle);
+      changed = true;
+    }
+  }
+
+  if (!changed && merged.size === existing.length) return existing;
   return [...merged.values()].sort((a, b) => a.time - b.time);
 }
 
@@ -116,10 +135,7 @@ export function MarketChart({
   const lastGoodTimeframeRef = useRef(timeframe);
   const callbacksRef = useRef({ onSymbolChange, onTimeframeChange });
 
-  const watchSymbols = useMemo(
-    () => watchlist ?? instruments.map((entry) => entry.symbol),
-    [instruments, watchlist],
-  );
+  const watchSymbols = useMemo(() => watchlist ?? [], [watchlist]);
   const watchSymbolsKey = watchSymbols.join(',');
 
   useEffect(() => {
@@ -159,8 +175,16 @@ export function MarketChart({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  const loadKey = `${symbol}|${timeframe}|${reloadKey}`;
+  const loadedKeyRef = useRef('');
+  const requestRef = useRef(0);
+
   useEffect(() => {
-    let alive = true;
+    if (!active || loadedKeyRef.current === loadKey) return;
+
+    const requestId = requestRef.current + 1;
+    requestRef.current = requestId;
+    loadedKeyRef.current = loadKey;
     setLoading(true);
     setError('');
     setCandles([]);
@@ -168,15 +192,15 @@ export function MarketChart({
     setReplayMode(false);
     setPlaying(false);
     setCursor(null);
-    loadCandles(symbol, timeframe)
+    loadFullHistory(symbol, timeframe)
       .then((payload) => {
-        if (!alive) return;
+        if (requestRef.current !== requestId) return;
         if (!payload.candles.length) throw new Error('No historical candles returned');
         lastGoodTimeframeRef.current = timeframe;
         setCandles(payload.candles);
       })
       .catch((cause) => {
-        if (!alive) return;
+        if (requestRef.current !== requestId) return;
         if (timeframe !== lastGoodTimeframeRef.current) {
           setNotice(
             `${timeframe} is not available from Meridian - showing ${lastGoodTimeframeRef.current}`,
@@ -187,12 +211,9 @@ export function MarketChart({
         setError(friendlyError(cause));
       })
       .finally(() => {
-        if (alive) setLoading(false);
+        if (requestRef.current === requestId) setLoading(false);
       });
-    return () => {
-      alive = false;
-    };
-  }, [reloadKey, symbol, timeframe]);
+  }, [active, loadKey, symbol, timeframe]);
 
   const scheduleTickFlush = useCallback(() => {
     if (flushTimerRef.current !== null) return;
@@ -234,6 +255,7 @@ export function MarketChart({
   }, [symbol]);
 
   useEffect(() => {
+    if (!active) return undefined;
     const close = startMarketStream({
       symbol,
       timeframe,
@@ -260,14 +282,16 @@ export function MarketChart({
       },
     });
     return () => close();
-  }, [scheduleTickFlush, symbol, timeframe, watchSymbolsKey]);
+  }, [active, scheduleTickFlush, symbol, timeframe, watchSymbolsKey]);
 
   useEffect(() => {
+    if (!active) return undefined;
     const timer = window.setInterval(() => {
       loadCandles(symbol, timeframe)
         .then((payload) => {
           if (!payload.candles.length) return;
           const merged = mergeCandles(candlesRef.current, payload.candles);
+          if (merged === candlesRef.current) return;
           candlesRef.current = merged;
           setCandles(merged);
         })
@@ -276,7 +300,7 @@ export function MarketChart({
         });
     }, HISTORY_SYNC_INTERVAL);
     return () => window.clearInterval(timer);
-  }, [symbol, timeframe]);
+  }, [active, symbol, timeframe]);
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -408,25 +432,28 @@ export function MarketChart({
       ) : null}
 
       {!loading && !error && candles.length ? (
-        <AdvancedChart
-          candles={candles}
-          cursor={chartCursor}
-          digits={instrument.digits}
-          symbol={symbol}
-          description={instrument.description}
-          instruments={instruments}
-          scripts={scripts}
+          <AdvancedChart
+            candles={candles}
+            cursor={chartCursor}
+            digits={instrument.digits}
+            symbol={symbol}
+            description={instrument.description}
+            instruments={instruments}
+            scripts={scripts}
           loadCandles={loadChartCandles}
           loadQuotes={loadQuotes}
           onSymbolChange={onSymbolChange}
-          onTimeframeChange={onTimeframeChange}
-          replayActive={replayMode}
-          replaySelecting={selecting}
-          onReplayToggle={toggleReplay}
-          onReplayStart={handleReplayStart}
-          timeframe={timeframe}
-        />
-      ) : null}
+            onTimeframeChange={onTimeframeChange}
+            replayActive={replayMode}
+            replaySelecting={selecting}
+            onReplayToggle={toggleReplay}
+            onReplayStart={handleReplayStart}
+            timeframe={timeframe}
+          />
+        ) : null}
+        <span className="chart-watermark" aria-hidden="true">
+          DuoChartts
+        </span>
       </div>
 
       {panel === 'watchlist' ? (
@@ -451,6 +478,14 @@ export function MarketChart({
         />
       ) : null}
       {panel === 'calendar' ? <CalendarPanel onClose={() => setPanel(null)} /> : null}
+      {panel === 'bias' ? (
+        <BiasPanel
+          instruments={instruments}
+          activeSymbol={symbol}
+          onSelectSymbol={onSymbolChange}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
       {panel === 'scripts' ? (
         <ScriptsPanel
           scripts={scripts}
@@ -496,9 +531,19 @@ export function MarketChart({
         >
           <Code2 size={26} />
         </button>
+        <button
+          type="button"
+          aria-label="Bias scanner"
+          title="Bias scanner"
+          className={panel === 'bias' ? 'is-active' : ''}
+          onClick={() => togglePanel('bias')}
+        >
+          <Gauge size={26} />
+        </button>
       </div>
     </div>
   );
 }
+
 
 

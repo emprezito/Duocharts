@@ -12,6 +12,35 @@ export type Bar = {
 
 export type SymbolLogoUrls = [string] | [string, string];
 
+export type IWatchedValue<T> = {
+  value(): T;
+  setValue(value: T): void;
+};
+
+export type WatermarkLine = {
+  text: string;
+  fontSize: number;
+  lineHeight: number;
+  vertOffset: number;
+};
+
+export type WatermarkContentData = {
+  symbolInfo: LibrarySymbolInfo;
+  interval: string;
+};
+
+export type WatermarkContentProvider = (data: WatermarkContentData) => WatermarkLine[] | null;
+
+export type IWatermarkApi = {
+  color(): IWatchedValue<string>;
+  visibility(): IWatchedValue<boolean>;
+  tickerVisibility(): IWatchedValue<boolean>;
+  intervalVisibility(): IWatchedValue<boolean>;
+  descriptionVisibility(): IWatchedValue<boolean>;
+  customVisibility(): IWatchedValue<boolean>;
+  setContentProvider(provider: WatermarkContentProvider | null): void;
+};
+
 export type LibrarySymbolInfo = {
   name: string;
   ticker?: string;
@@ -230,6 +259,7 @@ export type IChartWidgetApi = {
   crossHairMoved(): ISubscription<CrossHairMovedHandler>;
   onSymbolChanged(): ISubscription<(symbol: LibrarySymbolInfo) => void>;
   onIntervalChanged(): ISubscription<(interval: ResolutionString) => void>;
+  watermark(): IWatermarkApi;
   resetData(): void;
   createShape(
     point: { time?: number; price?: number; offset?: number },

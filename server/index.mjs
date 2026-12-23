@@ -57,6 +57,10 @@ function timeframeSeconds(timeframe) {
 const PUBLIC_SYMBOLS = new Set(INSTRUMENTS.map((entry) => entry.symbol));
 const MAX_LIMIT_PUBLIC = 240;
 const MAX_LIMIT_PRIVATE = 5000;
+const FULL_HISTORY_MAX = Math.max(
+  MAX_LIMIT_PRIVATE,
+  Number(process.env.HISTORY_MAX_BARS) || 100000,
+);
 const DEFAULT_LIMIT = 240;
 
 const cache = new Map();
@@ -145,6 +149,52 @@ function authenticatedCandles(symbol, timeframe, priceType, limit) {
     limit: String(limit),
   });
   return upstreamJson(`/api/v1/candles?${query.toString()}`);
+}
+
+async function authenticatedCandlesPaged(symbol, timeframe, priceType, limit) {
+  const seconds = timeframeSeconds(timeframe) ?? 3600;
+  const finite = Number.isFinite(limit);
+  const pageSize = finite ? Math.min(limit, MAX_LIMIT_PRIVATE) : MAX_LIMIT_PRIVATE;
+  const maxPages = finite
+    ? Math.ceil(limit / pageSize) + 2
+    : Number(process.env.HISTORY_MAX_PAGES || 2000);
+  const collected = new Map();
+  let end = new Date();
+
+  for (let page = 0; page < maxPages && (!finite || collected.size < limit); page += 1) {
+    const start = new Date(end.getTime() - seconds * 1000 * (pageSize + 5));
+    const query = new URLSearchParams({
+      symbol,
+      timeframe,
+      price_type: priceType,
+      start: start.toISOString(),
+      end: end.toISOString(),
+      limit: String(pageSize),
+    });
+    const payload = await upstreamJson(`/api/v1/candles?${query.toString()}`);
+    const rows = payload && Array.isArray(payload.candles) ? payload.candles : [];
+    if (!rows.length) break;
+
+    let added = 0;
+    let oldestMs = Infinity;
+    for (const row of rows) {
+      const ms = Date.parse(row.time);
+      if (!Number.isFinite(ms)) continue;
+      oldestMs = Math.min(oldestMs, ms);
+      if (!collected.has(ms)) {
+        collected.set(ms, row);
+        added += 1;
+      }
+    }
+
+    if (!added || !Number.isFinite(oldestMs)) break;
+    end = new Date(oldestMs - seconds * 1000);
+  }
+
+  const sorted = [...collected.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([, row]) => row);
+  return { candles: finite ? sorted.slice(-limit) : sorted };
 }
 
 function normalizeCandles(rows) {
@@ -313,20 +363,28 @@ app.get('/api/candles', async (req, res, next) => {
         .json({ error: `Custom timeframe ${timeframe} requires an authenticated Meridian plan` });
     }
 
-    const maximum = API_KEY ? MAX_LIMIT_PRIVATE : MAX_LIMIT_PUBLIC;
-    const limit = Math.max(1, Math.min(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : DEFAULT_LIMIT, maximum));
-    const cacheKey = `candles:${symbol}:${timeframe}:${priceType}:${limit}:${API_KEY ? 'key' : 'public'}`;
+    const fullHistory = String(req.query.full || '') === '1' && Boolean(API_KEY);
+    const maximum = API_KEY ? FULL_HISTORY_MAX : MAX_LIMIT_PUBLIC;
+    const limit = fullHistory
+      ? Infinity
+      : Math.max(1, Math.min(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : DEFAULT_LIMIT, maximum));
+    const cacheKey = `candles:${symbol}:${timeframe}:${priceType}:${fullHistory ? 'full' : limit}:${API_KEY ? 'key' : 'public'}`;
 
     const payload = await cached(cacheKey, 5000, async () => {
       let source = 'meridian';
       let data;
       if (API_KEY) {
         try {
-          data = await authenticatedCandles(symbol, timeframe, priceType, limit);
+          data = await authenticatedCandlesPaged(symbol, timeframe, priceType, limit);
         } catch (error) {
           if (customTimeframe || !PUBLIC_SYMBOLS.has(symbol)) throw error;
           source = 'public-fallback';
-          data = await publicCandles(symbol, timeframe, priceType, Math.min(limit, MAX_LIMIT_PUBLIC));
+          data = await publicCandles(
+            symbol,
+            timeframe,
+            priceType,
+            Number.isFinite(limit) ? Math.min(limit, MAX_LIMIT_PUBLIC) : MAX_LIMIT_PUBLIC,
+          );
         }
       } else {
         if (!PUBLIC_SYMBOLS.has(symbol)) {
@@ -464,3 +522,4 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`NoizLab server listening on http://localhost:${PORT}`);
   console.log(`Market data: ${UPSTREAM} (${API_KEY ? 'authenticated' : 'public preview'})`);
 });
+

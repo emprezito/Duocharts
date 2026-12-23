@@ -18,6 +18,7 @@ type ChartTab = {
 };
 
 const DEFAULT_TIMEFRAME = 'H1';
+const WORKSPACE_KEY = 'noizlabs.workspace';
 
 let nextTabId = 1;
 
@@ -27,14 +28,83 @@ function createTab(symbol: string, timeframe: string): ChartTab {
   return tab;
 }
 
+type StoredWorkspace = {
+  tabs: ChartTab[];
+  activeId: number;
+};
+
+function readWorkspace(): StoredWorkspace | null {
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const record = parsed as { tabs?: unknown; activeId?: unknown };
+    if (!Array.isArray(record.tabs)) return null;
+    const tabs = record.tabs.filter(
+      (entry): entry is ChartTab =>
+        Boolean(entry) &&
+        typeof entry === 'object' &&
+        typeof (entry as ChartTab).id === 'number' &&
+        typeof (entry as ChartTab).symbol === 'string' &&
+        typeof (entry as ChartTab).timeframe === 'string',
+    );
+    if (!tabs.length) return null;
+    return {
+      tabs,
+      activeId: typeof record.activeId === 'number' ? record.activeId : tabs[0].id,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeWorkspace(tabs: ChartTab[], activeId: number): void {
+  try {
+    window.localStorage.setItem(WORKSPACE_KEY, JSON.stringify({ tabs, activeId }));
+  } catch {
+    /* storage can be unavailable */
+  }
+}
+
 export function ReplayPage({ initialSymbol }: ReplayPageProps) {
   const [instruments, setInstruments] = useState<Instrument[]>(FALLBACK_INSTRUMENTS);
-  const [tabs, setTabs] = useState<ChartTab[]>(() => [
-    createTab(initialSymbol ?? 'EURUSD', DEFAULT_TIMEFRAME),
-  ]);
-  const [activeId, setActiveId] = useState<number>(() => tabs[0].id);
+  const [initialWorkspace] = useState<StoredWorkspace>(() => {
+    const stored = readWorkspace();
+    let restoredTabs = stored?.tabs ?? [];
+    let restoredActive = stored?.activeId ?? null;
+
+    if (initialSymbol) {
+      const existing = restoredTabs.find((tab) => tab.symbol === initialSymbol);
+      if (existing) {
+        restoredActive = existing.id;
+      } else {
+        const tab = createTab(initialSymbol, DEFAULT_TIMEFRAME);
+        restoredTabs = [...restoredTabs, tab];
+        restoredActive = tab.id;
+      }
+    }
+
+    if (!restoredTabs.length) {
+      const tab = createTab('EURUSD', DEFAULT_TIMEFRAME);
+      restoredTabs = [tab];
+      restoredActive = tab.id;
+    }
+    if (!restoredTabs.some((tab) => tab.id === restoredActive)) {
+      restoredActive = restoredTabs[0].id;
+    }
+
+    nextTabId = Math.max(nextTabId, ...restoredTabs.map((tab) => tab.id + 1));
+    return { tabs: restoredTabs, activeId: restoredActive as number };
+  });
+  const [tabs, setTabs] = useState<ChartTab[]>(initialWorkspace.tabs);
+  const [activeId, setActiveId] = useState<number>(initialWorkspace.activeId);
   const [scripts, setScripts] = useState<UserScript[]>(() => readScripts());
   const tabScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    writeWorkspace(tabs, activeId);
+  }, [activeId, tabs]);
 
   const updateScripts = useCallback((next: UserScript[]) => {
     writeScripts(next);
@@ -88,6 +158,9 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     <div className="terminal-page">
       <main className="terminal-main">
         <div className="tab-strip">
+          <a className="terminal-brand" href="#/" aria-label="DuoChartts home">
+            <img src="/brand/duochartts-emblem.png" alt="" width={24} height={24} />
+          </a>
           <div className="tab-scroll" role="tablist" aria-label="Charts" ref={tabScrollRef}>
             {tabs.map((tab) => (
             <div
@@ -154,3 +227,4 @@ export function ReplayPage({ initialSymbol }: ReplayPageProps) {
     </div>
   );
 }
+

@@ -69,6 +69,7 @@ export const INSTRUMENTS: Instrument[] = [
 export const PUBLIC_SYMBOLS = new Set(INSTRUMENTS.map((entry) => entry.symbol));
 export const MAX_LIMIT_PUBLIC = 240;
 export const MAX_LIMIT_PRIVATE = 5000;
+export const FULL_HISTORY_MAX = 100000;
 export const DEFAULT_LIMIT = 240;
 
 export class UpstreamError extends Error {
@@ -283,6 +284,61 @@ export function authenticatedCandles(
   return upstreamJson(env, `/api/v1/candles?${query.toString()}`);
 }
 
+export async function authenticatedCandlesPaged(
+  env: Env,
+  symbol: string,
+  timeframe: string,
+  priceType: string,
+  limit: number,
+): Promise<{ candles: unknown[] }> {
+  const seconds = timeframeSeconds(timeframe) ?? 3600;
+  const finite = Number.isFinite(limit);
+  const pageSize = finite ? Math.min(limit, MAX_LIMIT_PRIVATE) : MAX_LIMIT_PRIVATE;
+  const maxPages = finite ? Math.ceil(limit / pageSize) + 2 : 2000;
+  const collected = new Map<number, unknown>();
+  let end = new Date();
+
+  for (let page = 0; page < maxPages && (!finite || collected.size < limit); page += 1) {
+    const start = new Date(end.getTime() - seconds * 1000 * (pageSize + 5));
+    const query = new URLSearchParams({
+      symbol,
+      timeframe,
+      price_type: priceType,
+      start: start.toISOString(),
+      end: end.toISOString(),
+      limit: String(pageSize),
+    });
+    const payload = await upstreamJson(env, `/api/v1/candles?${query.toString()}`);
+    const rows =
+      payload && typeof payload === 'object' && 'candles' in payload
+        ? (payload as { candles: unknown[] }).candles
+        : [];
+    if (!Array.isArray(rows) || !rows.length) break;
+
+    let added = 0;
+    let oldestMs = Infinity;
+    for (const value of rows) {
+      const row = asRecord(value);
+      if (!row) continue;
+      const ms = Date.parse(String(row.time));
+      if (!Number.isFinite(ms)) continue;
+      oldestMs = Math.min(oldestMs, ms);
+      if (!collected.has(ms)) {
+        collected.set(ms, row);
+        added += 1;
+      }
+    }
+
+    if (!added || !Number.isFinite(oldestMs)) break;
+    end = new Date(oldestMs - seconds * 1000);
+  }
+
+  const sorted = [...collected.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([, row]) => row);
+  return { candles: finite ? sorted.slice(-limit) : sorted };
+}
+
 export function normalizeCandles(rows: unknown): Candle[] {
   const byTime = new Map<number, Candle>();
 
@@ -310,3 +366,6 @@ export function normalizeCandles(rows: unknown): Candle[] {
 
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
+
+
+

@@ -1,10 +1,12 @@
-# NoizLabs Chart Terminal
+# DuoChartts Chart Terminal
 
 A self-hostable forex, metals and crypto charting terminal built on **TradingView Advanced Charts** and **Meridian FX** market data.
 
 The terminal is a full TradingView charting experience - drawings, indicators, compare, symbol search, templates, saved layouts, watchlist, price alerts, economic calendar and custom indicator scripts - with tabbed charts and bar replay, wrapped in a light, responsive interface.
 
-![NoizLabs chart terminal](docs/terminal.png)
+![DuoChartts chart terminal](docs/terminal.png)
+
+A product demo is included at [public/demo.mp4](public/demo.mp4).
 
 ---
 
@@ -43,7 +45,7 @@ The terminal needs market data. Meridian provides it at [meridianfxdata.site](ht
 
 - **One-time fee: $50** - get Meridian market data for the terminal, then create an API key in the Meridian dashboard.
 - Without a key the terminal runs on Meridian's public preview: a handful of FX/metals symbols, up to 240 candles per request, no streaming.
-- With a key you get the full instrument catalogue, crypto pairs, the live WebSocket stream, deeper history (up to 5,000 candles per request), price alerts, the economic calendar and custom timeframes.
+- With a key you get the full instrument catalogue, crypto pairs, the live WebSocket stream, the full available candle history (paged and reassembled by the app), price alerts, the economic calendar and custom timeframes.
 
 Paste the key into `MERIDIAN_API_KEY` in your environment file (below). The key is only read server-side and never reaches the browser.
 
@@ -61,7 +63,7 @@ Paste the key into `MERIDIAN_API_KEY` in your environment file (below). The key 
 
 ```bash
 git clone <your-repo-url>
-cd NoizLab-starter
+cd DuoCharts
 npm install
 ```
 
@@ -201,6 +203,6 @@ Served by the Express fallback and the Pages Function:
 - TradingView Lightweight Charts™ is licensed under Apache-2.0. See `NOTICE` and `public/licenses/lightweight-charts.txt`.
 - TradingView Advanced Charts is TradingView's licensed software. Use and redistribution must comply with TradingView's Advanced Charts license; each deployment must hold its own agreement with TradingView.
 - Flag icons from [flagcdn.com](https://flagcdn.com), coin icons from [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons) (MIT).
-- NoizLabs is not affiliated with TradingView. Market data is provided by [Meridian FX](https://meridianfxdata.site) and is subject to Meridian's terms.
+- DuoChartts is not affiliated with TradingView. Market data is provided by [Meridian FX](https://meridianfxdata.site) and is subject to Meridian's terms.
 
 Charts are for research and education only. They are not investment advice, and historical prices do not guarantee future results.

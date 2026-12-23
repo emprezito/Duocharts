@@ -26,6 +26,7 @@ export type AdvancedChartProps = {
   description: string;
   instruments: Instrument[];
   scripts: UserScript[];
+  dark?: boolean;
   timeframe: string;
   loadCandles?: (symbol: string, timeframe: string) => Promise<Candle[]>;
   loadQuotes?: (symbols: string[]) => Promise<Quote[]>;
@@ -42,9 +43,99 @@ export type AdvancedChartProps = {
 const REWIND_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 19 2 12 11 5 11 19"></polygon><polygon points="22 19 13 12 22 5 22 19"></polygon></svg>';
 
+function toolbarSvg(inner: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+}
+
+const TOOLBAR_ICONS: Record<string, string> = {
+  'linetool-group-cursors': toolbarSvg(
+    '<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"></path>',
+  ),
+  'linetool-group-trend-line': toolbarSvg(
+    '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline>',
+  ),
+  'linetool-group-gann-and-fibonacci': toolbarSvg(
+    '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"></path><path d="m14.5 12.5 2-2"></path><path d="m11.5 9.5 2-2"></path><path d="m8.5 6.5 2-2"></path><path d="m17.5 15.5 2-2"></path>',
+  ),
+  'linetool-group-patterns': toolbarSvg(
+    '<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"></path><rect x="3" y="14" width="7" height="7" rx="1"></rect><circle cx="17.5" cy="17.5" r="3.5"></circle>',
+  ),
+  'linetool-group-prediction-and-measurement': toolbarSvg(
+    '<circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle>',
+  ),
+  'linetool-group-geometric-shapes': toolbarSvg(
+    '<rect width="18" height="18" x="3" y="3" rx="2"></rect>',
+  ),
+  'linetool-group-annotation': toolbarSvg(
+    '<polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" x2="15" y1="20" y2="20"></line><line x1="12" x2="12" y1="4" y2="20"></line>',
+  ),
+  'linetool-group-font-icons': toolbarSvg(
+    '<circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" x2="9.01" y1="9" y2="9"></line><line x1="15" x2="15.01" y1="9" y2="9"></line>',
+  ),
+  measure: toolbarSvg(
+    '<polyline points="18 8 22 12 18 16"></polyline><polyline points="6 8 2 12 6 16"></polyline><line x1="2" x2="22" y1="12" y2="12"></line>',
+  ),
+  zoom: toolbarSvg(
+    '<circle cx="11" cy="11" r="8"></circle><line x1="21" x2="16.65" y1="21" y2="16.65"></line><line x1="11" x2="11" y1="8" y2="14"></line><line x1="8" x2="14" y1="11" y2="11"></line>',
+  ),
+  'magnet-button': toolbarSvg(
+    '<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"></path><path d="m5 8 4 4"></path><path d="m12 15 4 4"></path>',
+  ),
+  drawginmode: toolbarSvg(
+    '<path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z"></path><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18"></path><path d="m2.3 2.3 7.286 7.286"></path><circle cx="11" cy="11" r="2"></circle>',
+  ),
+  'lock-all': toolbarSvg(
+    '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
+  ),
+  'hide-all': toolbarSvg(
+    '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path>',
+  ),
+  removeAllDrawingTools: toolbarSvg(
+    '<path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path><line x1="10" x2="10" y1="11" y2="17"></line><line x1="14" x2="14" y1="11" y2="17"></line>',
+  ),
+  showObjectsTree: toolbarSvg(
+    '<path d="M21 12h-8"></path><path d="M21 6H8"></path><path d="M21 18h-8"></path><path d="M3 6v4c0 1.1.9 2 2 2h3"></path><path d="M3 10v6c0 1.1.9 2 2 2h3"></path>',
+  ),
+};
+
+function applyChartBranding(container: HTMLElement): void {
+  const doc = container.querySelector('iframe')?.contentDocument;
+  const wrapper = doc?.querySelector('.chart-gui-wrapper');
+  if (!doc || !wrapper || wrapper.querySelector('[data-noiz-brand]')) return;
+
+  const cover = doc.createElement('div');
+  cover.setAttribute('data-noiz-brand', 'true');
+  cover.style.cssText =
+    'position:absolute;left:14px;bottom:20px;width:24px;height:22px;z-index:6;display:flex;align-items:center;justify-content:center;background:#000;border-radius:4px;pointer-events:none;';
+
+  const logo = doc.createElement('img');
+  logo.src = '/brand/duochartts-emblem.png';
+  logo.alt = '';
+  logo.style.cssText = 'display:block;width:20px;height:20px;';
+
+  cover.appendChild(logo);
+  wrapper.appendChild(cover);
+}
+
+function applyToolbarIcons(container: HTMLElement): void {
+  const doc = container.querySelector('iframe')?.contentDocument;
+  if (!doc) return;
+  for (const [name, icon] of Object.entries(TOOLBAR_ICONS)) {
+    for (const element of doc.querySelectorAll(`[data-name="${name}"]`)) {
+      const current = element.querySelector('svg');
+      if (!current || current.getAttribute('data-noiz-icon') === 'true') continue;
+      const template = doc.createElement('template');
+      template.innerHTML = icon;
+      const replacement = template.content.firstElementChild;
+      if (!replacement) continue;
+      replacement.setAttribute('data-noiz-icon', 'true');
+      current.replaceWith(replacement);
+    }
+  }
+}
+
 const DAY_SECONDS = 86400;
 const RELOAD_DEBOUNCE_MS = 250;
-const MAX_PUSH_STEPS = 5;
 
 function findCandleAtTime(candles: Candle[], time: number): Candle | null {
   const day = Math.floor(time / DAY_SECONDS);
@@ -75,6 +166,21 @@ const WIDGET_OVERRIDES: Record<string, unknown> = {
   'mainSeriesProperties.candleStyle.wickDownColor': '#e15d6f',
 };
 
+const DARK_WIDGET_OVERRIDES: Record<string, unknown> = {
+  'paneProperties.background': '#131722',
+  'paneProperties.backgroundType': 'solid',
+  'paneProperties.vertGridProperties.color': '#1e222d',
+  'paneProperties.horzGridProperties.color': '#1e222d',
+  'scalesProperties.textColor': '#9598a1',
+  'scalesProperties.lineColor': '#363a45',
+  'mainSeriesProperties.candleStyle.upColor': '#26a69a',
+  'mainSeriesProperties.candleStyle.downColor': '#ef5350',
+  'mainSeriesProperties.candleStyle.borderUpColor': '#26a69a',
+  'mainSeriesProperties.candleStyle.borderDownColor': '#ef5350',
+  'mainSeriesProperties.candleStyle.wickUpColor': '#26a69a',
+  'mainSeriesProperties.candleStyle.wickDownColor': '#ef5350',
+};
+
 export function AdvancedChart({
   candles,
   cursor,
@@ -83,6 +189,7 @@ export function AdvancedChart({
   description,
   instruments,
   scripts,
+  dark = false,
   timeframe,
   loadCandles,
   loadQuotes,
@@ -179,9 +286,15 @@ export function AdvancedChart({
           locale: 'en',
           autosize: true,
           fullscreen: false,
-          theme: 'light',
-          loading_screen: { backgroundColor: '#ffffff', foregroundColor: '#149a6e' },
-          overrides: WIDGET_OVERRIDES,
+          theme: dark ? 'dark' : 'light',
+          toolbar_bg: dark ? '#131722' : '#ffffff',
+          loading_screen: {
+            backgroundColor: dark ? '#131a16' : '#ffffff',
+            foregroundColor: '#149a6e',
+          },
+          custom_font_family: "'Poppins', 'Trebuchet MS', Arial, sans-serif",
+          custom_css_url: dark ? '/chart-theme-dark.css' : '/chart-theme.css',
+          overrides: dark ? DARK_WIDGET_OVERRIDES : WIDGET_OVERRIDES,
           custom_indicators_getter: () =>
             Promise.resolve(scripts.map((script) => compileScript(script, digits))),
           enabled_features: [
@@ -213,6 +326,28 @@ export function AdvancedChart({
             }
           };
           intervalSubscription.subscribe(null, intervalHandler);
+
+          let toolbarObserver: MutationObserver | null = null;
+          const themeToolbar = () => {
+            applyToolbarIcons(container);
+            applyChartBranding(container);
+            if (toolbarObserver) return;
+            const anchor = container
+              .querySelector('iframe')
+              ?.contentDocument?.querySelector('[data-name="linetool-group-cursors"]');
+            const toolbar = anchor?.parentElement ?? null;
+            if (!toolbar) return;
+            toolbarObserver = new MutationObserver(() => applyToolbarIcons(container));
+            toolbarObserver.observe(toolbar, { childList: true, subtree: true });
+          };
+          themeToolbar();
+          const themeTimer = window.setInterval(themeToolbar, 400);
+          const themeStop = window.setTimeout(() => window.clearInterval(themeTimer), 15000);
+          extraCleanups.push(() => {
+            window.clearInterval(themeTimer);
+            window.clearTimeout(themeStop);
+            toolbarObserver?.disconnect();
+          });
 
           try {
             const crosshair = chart.crossHairMoved();
@@ -286,7 +421,7 @@ export function AdvancedChart({
         /* the widget may not have finished initializing */
       }
     };
-  }, [symbol, timeframe, reloadToken, loadCandles, loadQuotes, scripts, digits]);
+  }, [symbol, timeframe, reloadToken, loadCandles, loadQuotes, scripts, digits, dark]);
 
   useEffect(() => {
     const widget = widgetRef.current;
@@ -339,8 +474,11 @@ export function AdvancedChart({
     const feed = feedRef.current;
     if (!feed) return;
 
-    const forward = cursor >= previous && cursor - previous <= MAX_PUSH_STEPS;
-    if (forward) {
+    if (cursor >= previous) {
+      if (reloadTimerRef.current !== null) {
+        window.clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
+      }
       feed.pushToCursor();
       return;
     }
@@ -485,3 +623,8 @@ export function AdvancedChart({
     </div>
   );
 }
+
+
+
+
+

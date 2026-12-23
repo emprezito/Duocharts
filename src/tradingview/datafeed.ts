@@ -120,6 +120,23 @@ type ReplaySubscriber = {
 const CRYPTO_SYMBOL = /^(BTC|ETH|SOL|BNB|XRP|LTC|BCH)[A-Z]*$/;
 const DAY_SECONDS = 86400;
 const QUOTES_POLL_MS = 5000;
+const FIRST_REQUEST_BARS = 5000;
+
+function firstIndexAtOrAfter(candles: Candle[], time: number, lastIndex: number): number {
+  let low = 0;
+  let high = lastIndex;
+  let result = lastIndex + 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (candles[mid].time >= time) {
+      result = mid;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return result;
+}
 
 function symbolType(symbol: string): string {
   return CRYPTO_SYMBOL.test(symbol) ? 'crypto' : 'forex';
@@ -294,13 +311,21 @@ export class ReplayDatafeed implements IBasicDataFeed, IDatafeedQuotesApi {
     onHistoryCallback: HistoryCallback,
     trackDelivery: boolean,
   ): void {
+    if (lastIndex < 0) {
+      window.setTimeout(() => onHistoryCallback([], { noData: true }), 0);
+      return;
+    }
+
+    const firstRequest = periodParams.firstDataRequest;
+    const startIndex = firstRequest
+      ? Math.max(0, lastIndex - FIRST_REQUEST_BARS + 1)
+      : firstIndexAtOrAfter(candles, periodParams.from, lastIndex);
+
     const byTime = new Map<number, Bar>();
-    for (let index = 0; index <= lastIndex; index += 1) {
+    for (let index = startIndex; index <= lastIndex; index += 1) {
       const candle = candles[index];
       const time = alignTime(candle.time, resolution);
-      if (!periodParams.firstDataRequest && (time < periodParams.from || time > periodParams.to)) {
-        continue;
-      }
+      if (!firstRequest && (time < periodParams.from || time > periodParams.to)) continue;
       byTime.set(time, toBar(candle, resolution));
     }
 

@@ -1,434 +1,367 @@
 import {
   ArrowRight,
-  ArrowUpRight,
   BarChart3,
   Check,
-  Clock3,
-  Gauge,
+  Code2,
+  Database,
+  Github,
+  Globe2,
+  LayoutGrid,
+  Linkedin,
   Play,
-  Sparkles,
+  Plug,
+  Shield,
+  Twitter,
+  Youtube,
   Zap,
 } from 'lucide-react';
-import { PriceChart } from '../components/PriceChart';
-import { MARKETS } from '../lib/markets';
-import type { Candle } from '../types';
 
-function buildPreviewCandles(count: number): Candle[] {
-  let seed = 19;
-  const random = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  const end = Math.floor(Date.now() / 3_600_000) * 3_600 - (count - 1) * 3_600;
-  let close = 1.08124;
-  const candles: Candle[] = [];
+const FEATURES = [
+  { icon: BarChart3, title: 'Advanced Charting', copy: 'Professional-grade charting tools.' },
+  { icon: Zap, title: 'Backtesting & Replay', copy: 'Test and refine your strategies.' },
+  { icon: LayoutGrid, title: 'Custom Workspaces', copy: 'Save layouts, watchlists and more.' },
+  { icon: Code2, title: 'Developer Friendly', copy: 'Build, extend and integrate.' },
+  { icon: Shield, title: 'Open Source', copy: 'MIT licensed for the community.' },
+];
 
-  for (let index = 0; index < count; index += 1) {
-    const open = close;
-    const trend = index < 58 ? -0.000018 : 0.000034;
-    const wave = Math.sin(index / 8.5) * 0.00013;
-    const next = open + (random() - 0.5) * 0.00108 + trend + wave;
-    const high = Math.max(open, next) + random() * 0.00031;
-    const low = Math.min(open, next) - random() * 0.00031;
-    close = next;
-    candles.push({
-      time: end + index * 3_600,
-      open,
-      high,
-      low,
-      close,
-      volume: 30 + random() * 120 + (index > 74 && index < 98 ? 110 : 0),
-    });
-  }
-  return candles;
-}
+const PLAN_FEATURES = [
+  'Advanced TradingView charting',
+  '100+ indicators and every drawing tool',
+  'Bar replay on every chart',
+  'Tabbed multi-chart workspace',
+  'Watchlist, price alerts and economic calendar',
+  'Custom indicator scripts',
+  'Meridian market data integration',
+];
 
-const PREVIEW_CANDLES = buildPreviewCandles(132);
+const MERIDIAN_POINTS = [
+  { icon: Zap, title: 'Real-Time Data', copy: 'Live market feeds with low latency.' },
+  { icon: Database, title: 'Historical Data', copy: 'Deep historical coverage.' },
+  { icon: Globe2, title: 'Global Instruments', copy: 'Forex, Indices, Commodities, Stocks & more.' },
+  { icon: Plug, title: 'Seamless Integration', copy: 'Connect via API and WebSocket.' },
+];
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function Brand() {
+function DuoChartsMark({ size = 34 }: { size?: number }) {
   return (
-    <a className="brand" href="#/" aria-label="NoizLabs home">
-      <span className="brand-mark">
-        <Zap size={16} strokeWidth={2.6} />
-      </span>
-      <span className="brand-name">
-        Noiz<span>Labs</span>
-      </span>
-    </a>
+    <img
+      className="lp-emblem"
+      src="/brand/duochartts-emblem.png"
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden="true"
+    />
+  );
+}
+
+function MeridianMark({ size = 30 }: { size?: number }) {
+  const bars = [10, 18, 26, 14, 22, 12];
+  return (
+    <svg width={size} height={size} viewBox="0 0 30 30" fill="none" aria-hidden="true">
+      {bars.map((height, index) => (
+        <rect
+          key={index}
+          x={index * 5}
+          y={(30 - height) / 2}
+          width="2.8"
+          height={height}
+          rx="1.4"
+          fill="#1f7a52"
+        />
+      ))}
+    </svg>
+  );
+}
+
+function MonitorMockup() {
+  return (
+    <div className="lp-monitor" aria-hidden="true">
+      <div className="lp-monitor-screen">
+        <img src="/brand/terminal-preview.png" alt="" />
+      </div>
+      <div className="lp-monitor-stand" />
+      <div className="lp-monitor-base" />
+    </div>
   );
 }
 
 export function LandingPage() {
   return (
-    <div className="landing-page">
-      <header className="site-header landing-header">
-        <div className="landing-container header-inner">
-          <Brand />
-          <nav className="landing-nav" aria-label="Main navigation">
-            <button type="button" onClick={() => scrollToSection('features')}>
-              Product
-            </button>
-            <button type="button" onClick={() => scrollToSection('how')}>
-              How it works
-            </button>
-            <button type="button" onClick={() => scrollToSection('markets')}>
-              Markets
-            </button>
-          </nav>
-          <div className="header-actions">
-            <span className="header-note">
-              <span className="mini-dot" />
-              Free forever
-            </span>
-            <a className="button button-dark button-small" href="#/replay">
-              Open replay
-              <ArrowUpRight size={14} />
+    <div className="lp-page">
+      <header className="lp-header">
+        <div className="lp-header-inner">
+          <a className="lp-brand" href="#/" aria-label="DuoChartts home">
+            <DuoChartsMark />
+            <span className="lp-brand-name">DuoChartts</span>
+            <span className="lp-brand-divider" />
+            <MeridianMark />
+            <span className="lp-brand-name">Meridian</span>
+          </a>
+          <nav className="lp-nav" aria-label="Main">
+            <a href="#features">Products</a>
+            <a href="https://meridianfxdata.site/docs" target="_blank" rel="noreferrer">
+              Docs
             </a>
-          </div>
+            <a href="https://github.com/emprezito/Noizlab-Backtesting" target="_blank" rel="noreferrer">
+              Community
+            </a>
+            <a href="#pricing">Pricing</a>
+            <a href="#meridian">About</a>
+          </nav>
+          <a className="lp-cta" href="#/replay">
+            Get Started <ArrowRight size={15} />
+          </a>
         </div>
       </header>
 
       <main>
-        <section className="hero-section">
-          <div className="landing-container hero-grid">
-            <div className="hero-copy">
-              <span className="eyebrow">
-                <Sparkles size={13} />
-                Forex replay, reimagined
-              </span>
-              <h1>
-                Replay the market.
-                <br />
-                <em>Find your edge.</em>
-              </h1>
-              <p className="hero-lede">
-                A clean forex chart and a bar-by-bar replay button. That is the whole
-                platform. No dashboards, no noise, no account.
-              </p>
-              <div className="hero-actions">
-                <a className="button button-dark button-large" href="#/replay">
-                  Open the replay terminal
-                  <ArrowUpRight size={16} />
-                </a>
-                <button
-                  type="button"
-                  className="text-cta"
-                  onClick={() => scrollToSection('features')}
-                >
-                  See how it works
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-              <div className="hero-checks">
-                <span>
-                  <Check size={14} /> No sign-up
-                </span>
-                <span>
-                  <Check size={14} /> FX, metals &amp; crypto markets
-                </span>
-                <span>
-                  <Check size={14} /> Public and permanent
-                </span>
-              </div>
-            </div>
-
-            <div className="hero-preview-wrap" aria-label="Replay terminal preview">
-              <div className="preview-halo" aria-hidden="true" />
-              <div className="preview-window">
-                <div className="preview-browser">
-                  <span className="window-dots" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <span className="preview-url">noizlabs / replay</span>
-                  <span className="preview-badge">Historical</span>
-                </div>
-                <div className="preview-toolbar">
-                  <div className="preview-market">
-                    <span className="preview-symbol">EURUSD</span>
-                    <span className="preview-name">Euro / US Dollar</span>
-                  </div>
-                  <div className="preview-timeframes" aria-hidden="true">
-                    <span>M15</span>
-                    <span>M30</span>
-                    <span className="is-active">H1</span>
-                    <span>H4</span>
-                    <span>D1</span>
-                  </div>
-                </div>
-                <div className="preview-chart">
-                  <PriceChart
-                    candles={PREVIEW_CANDLES}
-                    digits={5}
-                    symbol="EURUSD"
-                    timeframe="H1"
-                    fitKey="landing-preview"
-                  />
-                  <div className="preview-ohlc">
-                    <span>
-                      O <b>1.08240</b>
-                    </span>
-                    <span>
-                      H <b>1.08318</b>
-                    </span>
-                    <span>
-                      L <b>1.08166</b>
-                    </span>
-                    <span>
-                      C <b>1.08296</b>
-                    </span>
-                    <span className="is-up">+0.05%</span>
-                  </div>
-                </div>
-                <div className="preview-replay">
-                  <span className="preview-play">
-                    <Play size={14} fill="currentColor" />
-                  </span>
-                  <div className="preview-scrubber">
-                    <span className="preview-scrubber-head">
-                      <span>02 Dec 2026 · 14:00 UTC</span>
-                      <span>164 / 240</span>
-                    </span>
-                    <span className="preview-track">
-                      <i />
-                    </span>
-                  </div>
-                  <span className="preview-speed">2×</span>
-                </div>
-                <div className="preview-footer">
-                  <span>
-                    <span className="mini-dot" />
-                    Meridian FX
-                  </span>
-                  <span>Lightweight Charts™</span>
-                </div>
-              </div>
-              <div className="floating-chip chip-top">
-                <Gauge size={14} />
-                Replay at 1×–8×
-              </div>
-              <div className="floating-chip chip-bottom">
-                <span className="mini-dot" />
-                240 bars loaded
-              </div>
-            </div>
-          </div>
-
-          <div className="landing-container trust-row">
-            <span className="trust-label">Built for the chart</span>
-            <span className="trust-item">
-              <BarChart3 size={15} /> Candles, volume and OHLC
+        <section className="lp-hero">
+          <div className="lp-hero-copy">
+            <span className="lp-badge">
+              <b>DuoChartts</b> • The Trading Terminal
             </span>
-            <span className="trust-item">
-              <Clock3 size={15} /> Bar-by-bar playback
-            </span>
-            <span className="trust-item">
-              <Zap size={15} /> Meridian FX data
-            </span>
-          </div>
-        </section>
-
-        <section className="feature-section" id="features">
-          <div className="landing-container">
-            <div className="section-heading">
-              <span className="eyebrow">Only the essentials</span>
-              <h2>
-                One chart. Full control.
-                <br />
-                <em>Nothing in the way.</em>
-              </h2>
-              <p>
-                Most research tools bury the chart under panels. NoizLabs gives the chart
-                the whole room and puts time on a dial.
-              </p>
-            </div>
-
-            <div className="feature-grid">
-              <article className="feature-card">
-                <span className="feature-icon">
-                  <Play size={20} fill="currentColor" />
-                </span>
-                <span className="feature-index">01</span>
-                <h3>Bar-by-bar replay</h3>
-                <p>
-                  Scrub to any moment in the loaded history, then move forward one candle
-                  at a time or let it play at up to 8× speed.
-                </p>
-                <span className="feature-foot">Space to play · arrows to step</span>
-              </article>
-
-              <article className="feature-card">
-                <span className="feature-icon">
-                  <BarChart3 size={21} />
-                </span>
-                <span className="feature-index">02</span>
-                <h3>A chart that gets out of the way</h3>
-                <p>
-                  Crisp candlesticks, volume, a clean crosshair and live OHLC values.
-                  No strategy builder, no metric wall, no clutter.
-                </p>
-                <span className="feature-foot">Lightweight Charts™ by TradingView</span>
-              </article>
-
-              <article className="feature-card">
-                <span className="feature-icon">
-                  <Gauge size={21} />
-                </span>
-                <span className="feature-index">03</span>
-                <h3>Open. Free. Public.</h3>
-                <p>
-                  Forex, metals and crypto markets, ready to replay in one click. No
-                  account, no paywall and no trial clock.
-                </p>
-                <span className="feature-foot">Powered by Meridian FX</span>
-              </article>
-            </div>
-          </div>
-        </section>
-
-        <section className="how-section" id="how">
-          <div className="landing-container">
-            <div className="how-panel">
-              <div className="how-intro">
-                <span className="eyebrow">The whole workflow</span>
-                <h2>Three steps to a replay.</h2>
-                <p>
-                  Pick a market, find the moment you want to study and press play. The
-                  terminal keeps everything else out of the way.
-                </p>
-                <a className="text-cta" href="#/replay">
-                  Try it now
-                  <ArrowUpRight size={15} />
-                </a>
-              </div>
-              <div className="how-steps">
-                <div className="how-step">
-                  <span className="step-number">01</span>
-                  <div>
-                    <h3>Choose a market</h3>
-                    <p>EURUSD, gold, the yen crosses and crypto — one clean market picker.</p>
-                  </div>
-                </div>
-                <div className="how-step">
-                  <span className="step-number">02</span>
-                  <div>
-                    <h3>Find your moment</h3>
-                    <p>Drag the replay slider to any candle in the loaded history.</p>
-                  </div>
-                </div>
-                <div className="how-step">
-                  <span className="step-number">03</span>
-                  <div>
-                    <h3>Press play</h3>
-                    <p>Reveal the next candle, step manually or let the replay run.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="markets-section" id="markets">
-          <div className="landing-container">
-            <div className="markets-heading">
-              <div>
-                <span className="eyebrow">The market list</span>
-                <h2>Twelve markets. One clean workspace.</h2>
-              </div>
-              <a className="text-cta" href="#/replay">
-                Open the terminal
-                <ArrowUpRight size={15} />
-              </a>
-            </div>
-            <div className="market-grid">
-              {MARKETS.map((market) => (
-                <a
-                  className="market-card"
-                  key={market.symbol}
-                  href={`#/replay?symbol=${market.symbol}`}
-                >
-                  <span className="market-card-kind">{market.kind}</span>
-                  <span className="market-card-symbol">{market.symbol}</span>
-                  <span className="market-card-name">{market.name}</span>
-                  <ArrowUpRight size={16} className="market-card-arrow" />
-                </a>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="cta-section">
-          <div className="landing-container">
-            <div className="cta-panel">
-              <div>
-                <span className="cta-eyebrow">Free · Public · Permanent</span>
-                <h2>
-                  Your next idea starts
-                  <br />
-                  with a replay.
-                </h2>
-                <p>No account. No paywall. Just the chart and the market.</p>
-              </div>
-              <a className="button button-lime button-large" href="#/replay">
-                Launch the terminal
-                <ArrowUpRight size={17} />
-              </a>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer className="site-footer">
-        <div className="landing-container footer-main">
-          <div className="footer-brand">
-            <Brand />
-            <p>
-              A free, public forex replay terminal.
+            <h1>
+              DuoChartts
               <br />
-              Built for people who read the chart.
+              <em>Trade Smarter.</em>
+            </h1>
+            <p>
+              A powerful, open-source trading terminal for analysis, strategy development and more.
             </p>
-          </div>
-          <div className="footer-links">
-            <div>
-              <span>Product</span>
-              <a href="#/replay">Replay terminal</a>
-              <button type="button" onClick={() => scrollToSection('markets')}>
-                Markets
-              </button>
-              <button type="button" onClick={() => scrollToSection('features')}>
-                Features
-              </button>
-            </div>
-            <div>
-              <span>Data &amp; charts</span>
-              <a href="https://meridianfxdata.site" target="_blank" rel="noreferrer">
-                Meridian FX
+            <div className="lp-hero-actions">
+              <a className="lp-button lp-button-dark" href="#/replay">
+                Download for Free <ArrowRight size={16} />
               </a>
+              <a className="lp-button lp-button-ghost" href="#demo">
+                <span className="lp-play">
+                  <Play size={11} fill="currentColor" />
+                </span>
+                Watch Demo
+              </a>
+            </div>
+            <div className="lp-powered">
+              <span>POWERED BY</span>
+              <span className="lp-powered-logo">
+                <DuoChartsMark size={22} /> DuoChartts
+              </span>
+              <span className="lp-powered-divider" />
+              <span className="lp-powered-logo">
+                <MeridianMark size={22} /> Meridian
+              </span>
+              <span className="lp-powered-note">Market Data Infrastructure</span>
+            </div>
+          </div>
+          <div className="lp-hero-visual">
+            <MonitorMockup />
+          </div>
+        </section>
+
+        <section className="lp-features" id="features">
+          {FEATURES.map(({ icon: Icon, title, copy }) => (
+            <div className="lp-feature" key={title}>
+              <span className="lp-feature-icon">
+                <Icon size={20} />
+              </span>
+              <h2>{title}</h2>
+              <p>{copy}</p>
+            </div>
+          ))}
+        </section>
+
+        <section className="lp-demo" id="demo">
+          <div className="lp-demo-head">
+            <h2>Watch Demo</h2>
+            <p>See the terminal in action - charting, replay, watchlist and more.</p>
+          </div>
+          <div className="lp-demo-frame">
+            <video controls playsInline preload="metadata" poster="/brand/terminal-preview.png">
+              <source src="/demo.mp4" type="video/mp4" />
+              <source src="/demo.webm" type="video/webm" />
+            </video>
+          </div>
+        </section>
+
+        <section className="lp-pricing" id="pricing">
+          <div className="lp-pricing-head">
+            <h2>Simple pricing</h2>
+            <p>Start free. Upgrade once. Every feature is included on every plan.</p>
+          </div>
+          <div className="lp-pricing-grid">
+            <article className="lp-plan">
+              <h3>Free</h3>
+              <p className="lp-plan-price">
+                <strong>$0</strong>
+                <span>forever</span>
+              </p>
+              <p className="lp-plan-copy">Everything you need to chart and study the markets.</p>
+              <ul>
+                {PLAN_FEATURES.map((feature) => (
+                  <li key={feature}>
+                    <Check size={14} />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <a className="lp-button lp-button-ghost lp-plan-cta" href="#/replay">
+                Start free
+              </a>
+            </article>
+            <article className="lp-plan lp-plan-lifetime">
+              <span className="lp-plan-badge">Lifetime</span>
+              <h3>Lifetime</h3>
+              <p className="lp-plan-price">
+                <strong>$50</strong>
+                <span>one-time payment</span>
+              </p>
+              <p className="lp-plan-copy">Pay once, keep every feature forever.</p>
+              <ul>
+                {PLAN_FEATURES.map((feature) => (
+                  <li key={feature}>
+                    <Check size={14} />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
               <a
-                href="https://www.tradingview.com/lightweight-charts/"
+                className="lp-button lp-button-mint lp-plan-cta"
+                href="https://meridianfxdata.site"
                 target="_blank"
                 rel="noreferrer"
               >
-                Lightweight Charts™
+                Get lifetime access
               </a>
-              <a href="/licenses/lightweight-charts.txt" target="_blank">
-                Chart license
+            </article>
+          </div>
+        </section>
+
+        <section className="lp-meridian" id="meridian">
+          <div className="lp-meridian-copy">
+            <div className="lp-meridian-brand">
+              <MeridianMark size={42} />
+              <span>
+                <strong>Meridian</strong>
+                <small>MARKET DATA INFRASTRUCTURE</small>
+              </span>
+            </div>
+            <h2>Reliable. Real-Time. Extensive.</h2>
+            <p>
+              Get access to 417+ instruments with ultra-reliable market data, designed to power
+              DuoChartts and your trading applications.
+            </p>
+            <a
+              className="lp-button lp-button-dark"
+              href="https://meridianfxdata.site"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Explore Meridian <ArrowRight size={16} />
+            </a>
+          </div>
+          <div className="lp-meridian-points">
+            <span className="lp-meridian-rule" aria-hidden="true" />
+            {MERIDIAN_POINTS.map(({ icon: Icon, title, copy }) => (
+              <div className="lp-meridian-point" key={title}>
+                <Icon size={22} />
+                <span>
+                  <strong>{title}</strong>
+                  <small>{copy}</small>
+                </span>
+              </div>
+            ))}
+            <span className="lp-meridian-map" aria-hidden="true" />
+          </div>
+        </section>
+
+        <section className="lp-banner">
+          <div>
+            <h2>
+              Build. Trade. <em>Grow.</em>
+            </h2>
+            <p>The complete trading ecosystem - DuoChartts and Meridian.</p>
+          </div>
+          <a className="lp-button lp-button-mint" href="#/replay">
+            Get Started Today <ArrowRight size={16} />
+          </a>
+        </section>
+      </main>
+
+      <footer className="lp-footer">
+        <div className="lp-footer-main">
+          <div className="lp-footer-brand">
+            <div className="lp-footer-logos">
+              <span className="lp-powered-logo">
+                <DuoChartsMark size={26} /> DuoChartts
+              </span>
+              <span className="lp-powered-divider" />
+              <span className="lp-powered-logo">
+                <MeridianMark size={26} /> Meridian
+              </span>
+            </div>
+            <p>Engineering the Future of Trading.</p>
+          </div>
+
+          <div className="lp-footer-columns">
+            <div>
+              <h3>DuoChartts</h3>
+              <a href="#/replay">Download</a>
+              <a href="https://meridianfxdata.site/docs" target="_blank" rel="noreferrer">
+                Documentation
+              </a>
+              <a href="https://github.com/emprezito/Noizlab-Backtesting" target="_blank" rel="noreferrer">
+                Community
+              </a>
+              <a href="https://github.com/emprezito/Noizlab-Backtesting" target="_blank" rel="noreferrer">
+                GitHub
               </a>
             </div>
+            <div>
+              <h3>Meridian</h3>
+              <a href="https://meridianfxdata.site/docs" target="_blank" rel="noreferrer">
+                API Documentation
+              </a>
+              <a href="https://meridianfxdata.site/pricing" target="_blank" rel="noreferrer">
+                Pricing
+              </a>
+              <a href="https://meridianfxdata.site/status" target="_blank" rel="noreferrer">
+                Status
+              </a>
+              <a href="https://meridianfxdata.site/docs/support" target="_blank" rel="noreferrer">
+                Support
+              </a>
+            </div>
+            <div>
+              <h3>Company</h3>
+              <a href="#meridian">About Us</a>
+              <a href="https://meridianfxdata.site/docs/support" target="_blank" rel="noreferrer">
+                Contact
+              </a>
+              <a href="#features">Careers</a>
+            </div>
+          </div>
+
+          <div className="lp-footer-social">
+            <a href="https://github.com/emprezito/Noizlab-Backtesting" aria-label="GitHub" target="_blank" rel="noreferrer">
+              <Github size={17} />
+            </a>
+            <a href="https://x.com" aria-label="X" target="_blank" rel="noreferrer">
+              <Twitter size={17} />
+            </a>
+            <a href="https://youtube.com" aria-label="YouTube" target="_blank" rel="noreferrer">
+              <Youtube size={17} />
+            </a>
+            <a href="https://linkedin.com" aria-label="LinkedIn" target="_blank" rel="noreferrer">
+              <Linkedin size={17} />
+            </a>
           </div>
         </div>
-        <div className="landing-container footer-bottom">
-          <span>© 2026 NoizLabs. Free forex research for everyone.</span>
-          <span>Data by Meridian FX · Charts by TradingView Lightweight Charts™</span>
-        </div>
-        <div className="landing-container footer-disclaimer">
-          Market replay is for research and education only. It is not investment advice,
-          and historical prices do not guarantee future results.
+
+        <div className="lp-footer-bottom">
+          <span>© 2026 DuoChartts & Meridian. All rights reserved.</span>
+          <span className="lp-footer-legal">
+            <a href="#meridian">Privacy Policy</a>
+            <i>|</i>
+            <a href="#meridian">Terms of Service</a>
+          </span>
         </div>
       </footer>
     </div>

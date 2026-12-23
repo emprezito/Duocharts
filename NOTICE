@@ -1,5 +1,5 @@
-NoizLabs
-Copyright (c) 2026 NoizLabs
+DuoChartts
+Copyright (c) 2026 DuoChartts
 
 This product includes the following third-party software:
 
@@ -14,7 +14,7 @@ public/licenses/lightweight-charts.txt.
 
 TradingView Advanced Charts
 Copyright TradingView, Inc.
-Used under the license granted to NoizLabs. The library is served at runtime
+Used under the license granted to DuoChartts. The library is served at runtime
 from public/charting_library and is not redistributed with this repository.
 
 Flag icons are served locally from flagcdn.com.
@@ -25,4 +25,4 @@ Market data is provided by Meridian FX (https://meridianfxdata.site) and is
 subject to the terms of the data provider.
 
 TradingView, Lightweight Charts and Advanced Charts are trademarks of
-TradingView, Inc. NoizLabs is not affiliated with TradingView, Inc. or Meridian FX.
+TradingView, Inc. DuoChartts is not affiliated with TradingView, Inc. or Meridian FX.

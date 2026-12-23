@@ -48,6 +48,16 @@ export function loadCandles(
   return getJson<CandleResponse>(`/api/candles?${query.toString()}`);
 }
 
+export function loadFullHistory(symbol: string, timeframe: string): Promise<CandleResponse> {
+  const query = new URLSearchParams({
+    symbol,
+    timeframe,
+    price_type: 'bid',
+    full: '1',
+  });
+  return getJson<CandleResponse>(`/api/candles?${query.toString()}`);
+}
+
 export type PriceAlert = {
   id: string;
   symbol: string;
